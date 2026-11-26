@@ -1,0 +1,18 @@
+# Meson / Ninja derleme çıktıları 
+/build/
+/builddir/
+/subprojects/*
+!/subprojects/*.wrap
+compile_commands.json
+
+# Yerel test veritabanları (SQLite)
+*.db
+*.db-shm
+*.db-wal
+
+# Editör ve sistem dosyaları
+.vscode/
+*~
+
+# Döküman
+*.docx#

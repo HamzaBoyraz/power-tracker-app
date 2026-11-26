@@ -1,0 +1,2 @@
+option('build_gui', type : 'boolean', value : false,
+  description : 'Qt6 masaüstü arayüzünü (power-tracker-gui) derle')
