@@ -1,5 +1,8 @@
 daemon_sources = files(
   'main.cpp',
+  'power_source.cpp',
+  'proc_reader.cpp',
+  'power_estimator.cpp',
 )
 
 daemon_deps = [thread_dep]
