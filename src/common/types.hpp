@@ -1,9 +1,13 @@
 #pragma once
 
 #include <chrono>
+// for std::chrono::system_clock::time_point timestamp; field in SystemPowerSnapshot
 #include <cstdint>
+// for system independent integer types uint64_t
 #include <string>
+// for comm and name fields
 #include <vector>
+// for std::vector<ProcessPowerInfo> processes; field in SystemPowerSnapshot
 
 namespace powertracker {
 
@@ -13,6 +17,7 @@ enum class PowerSourceType {
   Heuristic
 };
 
+// inline keyword lets a function to be define in more than one source file (.hpp header can be included in more than one file)
 inline const char* to_string(PowerSourceType type) {
   switch (type) {
     case PowerSourceType::RAPL:
@@ -29,14 +34,20 @@ struct ProcessKey {
   int pid = 0;
   uint64_t start_time = 0;
 
+  // operator '==' is overloaded for this struct
+  // like .equals function in Java
   bool operator==(const ProcessKey& other) const = default;
 };
 
 struct ProcessKeyHash {
+  // operator '()' is overloaded for this struct
+  // an object can be called as a function
+  // ProcessKeyHash hasher;
+  // hasher(key);
   std::size_t operator()(const ProcessKey& key) const noexcept {
     const std::size_t h1 = std::hash<int>{}(key.pid);
     const std::size_t h2 = std::hash<uint64_t>{}(key.start_time);
-    return h1 ^ (h2 + 0x9e3779b97f4a7c15ULL + (h1 << 6) + (h1 >> 2));
+    return h1 ^ (h2 << 1);
   }
 };
 
