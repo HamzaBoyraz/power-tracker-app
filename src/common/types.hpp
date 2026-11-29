@@ -4,6 +4,8 @@
 // for std::chrono::system_clock::time_point timestamp; field in SystemPowerSnapshot
 #include <cstdint>
 // for system independent integer types uint64_t
+#include <optional>
+// for optional battery fields (desktop PCs have no battery)
 #include <string>
 // for comm and name fields
 #include <vector>
@@ -13,7 +15,6 @@ namespace powertracker {
 
 enum class PowerSourceType {
   RAPL,
-  ACPI,
   Heuristic
 };
 
@@ -22,13 +23,27 @@ inline const char* to_string(PowerSourceType type) {
   switch (type) {
     case PowerSourceType::RAPL:
       return "RAPL";
-    case PowerSourceType::ACPI:
-      return "ACPI";
     case PowerSourceType::Heuristic:
       return "Heuristic";
   }
   return "Unknown";
 }
+
+// tracks AC <-> Battery state changes between two samples
+enum class PowerTransition {
+  None,
+  SwitchedToBattery,
+  SwitchedToAC
+};
+
+// holds battery info read from ACPI (/sys/class/power_supply/BAT*)
+struct BatteryStatus {
+  std::string status;  // "Discharging", "Charging", "Full", etc.
+  bool is_on_battery = false;
+  int capacity_percent = -1;
+  std::optional<double> discharge_watts;  // only present while discharging
+  std::optional<double> health_percent;   // battery health (SOH)
+};
 
 struct ProcessKey {
   int pid = 0;
@@ -36,7 +51,9 @@ struct ProcessKey {
 
   // operator '==' is overloaded for this struct
   // like .equals function in Java
-  bool operator==(const ProcessKey& other) const = default;
+  bool operator==(const ProcessKey& other) const {
+    return pid == other.pid && start_time == other.start_time;
+  }
 };
 
 struct ProcessKeyHash {
@@ -78,6 +95,8 @@ struct SystemPowerSnapshot {
   double total_power_watts = 0.0;
   double total_cpu_percent = 0.0;
   double interval_seconds = 0.0;
+  std::optional<BatteryStatus> battery;
+  PowerTransition transition = PowerTransition::None;
   std::vector<ProcessPowerInfo> processes;
 };
 

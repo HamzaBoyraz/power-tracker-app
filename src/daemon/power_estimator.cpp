@@ -5,9 +5,11 @@
 
 namespace powertracker {
 
+// Constructor: takes ownership of the power source object
 PowerEstimator::PowerEstimator(std::unique_ptr<IPowerSource> power_source)
     : power_source_(std::move(power_source)) {}
 
+// compares current CPU usage with the previous measurement and shares total Watts among processes
 std::optional<SystemPowerSnapshot> PowerEstimator::sample(std::size_t top_n) {
   const auto sys_ticks = proc_reader_.read_system_cpu_ticks();
   if (!sys_ticks) {
@@ -17,10 +19,15 @@ std::optional<SystemPowerSnapshot> PowerEstimator::sample(std::size_t top_n) {
   const auto now_steady = std::chrono::steady_clock::now();
   const auto now_sys = std::chrono::system_clock::now();
   const auto current_procs = proc_reader_.read_all_processes();
+  const auto battery = battery_monitor_.read();
 
+  // first call only saves starting values; real results start from the second call
   if (!initialized_) {
     prev_sys_ticks_ = *sys_ticks;
     prev_time_ = now_steady;
+    if (battery) {
+      prev_on_battery_ = battery->is_on_battery;
+    }
     prev_proc_ticks_.clear();
     for (const auto& proc : current_procs) {
       prev_proc_ticks_[proc.key()] = proc.total_ticks();
@@ -52,11 +59,12 @@ std::optional<SystemPowerSnapshot> PowerEstimator::sample(std::size_t top_n) {
   const double cpu_util =
       static_cast<double>(delta_busy) / static_cast<double>(delta_total);
 
+  // value_or(0.0) uses 0.0 if the optional is empty
   const auto power_opt = power_source_->read_power_watts(cpu_util);
   const double total_watts = power_opt.value_or(0.0);
 
   std::unordered_map<ProcessKey, uint64_t, ProcessKeyHash> next_proc_ticks;
-  next_proc_ticks.reserve(current_procs.size());
+  next_proc_ticks.reserve(current_procs.size());  // allocates map space upfront for speed
   std::unordered_set<ProcessKey, ProcessKeyHash> active_keys;
   active_keys.reserve(current_procs.size());
 
@@ -66,6 +74,19 @@ std::optional<SystemPowerSnapshot> PowerEstimator::sample(std::size_t top_n) {
   snapshot.total_power_watts = total_watts;
   snapshot.total_cpu_percent = cpu_util * 100.0;
   snapshot.interval_seconds = interval_sec;
+  snapshot.battery = battery;
+
+  // detect automatic plug-in / unplug transition
+  if (battery) {
+    if (prev_on_battery_.has_value()) {
+      if (!*prev_on_battery_ && battery->is_on_battery) {
+        snapshot.transition = PowerTransition::SwitchedToBattery;
+      } else if (*prev_on_battery_ && !battery->is_on_battery) {
+        snapshot.transition = PowerTransition::SwitchedToAC;
+      }
+    }
+    prev_on_battery_ = battery->is_on_battery;
+  }
 
   for (const auto& proc : current_procs) {
     const ProcessKey key = proc.key();
@@ -73,6 +94,7 @@ std::optional<SystemPowerSnapshot> PowerEstimator::sample(std::size_t top_n) {
     next_proc_ticks[key] = cur_ticks;
     active_keys.insert(key);
 
+    // find() returns an iterator (it->first = key, it->second = value); end() means not found
     auto it = prev_proc_ticks_.find(key);
     if (it == prev_proc_ticks_.end() || cur_ticks <= it->second) {
       continue;
@@ -96,6 +118,8 @@ std::optional<SystemPowerSnapshot> PowerEstimator::sample(std::size_t top_n) {
     snapshot.processes.push_back(std::move(info));
   }
 
+  // remove closed processes from the map so memory does not keep growing
+  // erase(it) returns the next valid item so the loop stays safe
   for (auto it = cumulative_energy_j_.begin();
        it != cumulative_energy_j_.end();) {
     if (active_keys.find(it->first) == active_keys.end()) {
@@ -107,6 +131,7 @@ std::optional<SystemPowerSnapshot> PowerEstimator::sample(std::size_t top_n) {
 
   prev_proc_ticks_ = std::move(next_proc_ticks);
 
+  // sort processes from highest power to lowest power
   std::sort(snapshot.processes.begin(), snapshot.processes.end(),
             [](const ProcessPowerInfo& a, const ProcessPowerInfo& b) {
               return a.power_watts > b.power_watts;
