@@ -5,6 +5,7 @@ daemon_sources = files(
   'power_estimator.cpp',
   'battery_monitor.cpp',
   'storage.cpp',
+  'rollup_engine.cpp',
 )
 
 daemon_deps = [thread_dep]
