@@ -45,6 +45,33 @@ struct BatteryStatus {
   std::optional<double> health_percent;   // battery health (SOH)
 };
 
+// runtime settings for the daemon
+struct DaemonConfig {
+  int sample_interval_sec = 1;
+  int flush_interval_sec = 30;
+  std::string db_path = "power.db";
+};
+
+// summary row for one application (used by daily and session reports)
+struct AppEnergySummary {
+  std::string app_name;
+  bool on_battery = false;
+  double total_energy_joules = 0.0;
+  double total_active_seconds = 0.0;
+};
+
+// summary of one battery session (from unplug to plug-in)
+struct ChargeSessionInfo {
+  int64_t id = 0;
+  int64_t start_time = 0;
+  int64_t end_time = 0;
+  int start_battery_pct = -1;
+  int end_battery_pct = -1;
+  double total_cpu_joules = 0.0;
+  double total_battery_joules = 0.0;
+  bool is_closed = false;
+};
+
 struct ProcessKey {
   int pid = 0;
   uint64_t start_time = 0;

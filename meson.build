@@ -10,9 +10,9 @@ project('power-tracker-app', 'cpp',
 
 inc_common = include_directories('src/common')
 
-# Daemon bağımlılıkları (SQLite ve systemd henüz koda eklenmediği için şimdilik opsiyonel)
+# Daemon bağımlılıkları (systemd henüz koda eklenmediği için şimdilik opsiyonel)
 thread_dep = dependency('threads')
-sqlite_dep = dependency('sqlite3', required : false)
+sqlite_dep = dependency('sqlite3', required : true)
 systemd_dep = dependency('libsystemd', required : false)
 
 subdir('src/daemon')

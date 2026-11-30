@@ -4,6 +4,7 @@ daemon_sources = files(
   'proc_reader.cpp',
   'power_estimator.cpp',
   'battery_monitor.cpp',
+  'storage.cpp',
 )
 
 daemon_deps = [thread_dep]
