@@ -1,12 +1,18 @@
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
 #include <iomanip>
 #include <iostream>
+#include <optional>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include "power_estimator.hpp"
 #include "power_source.hpp"
+#include "rollup_engine.hpp"
+#include "storage.hpp"
 
 namespace {
 
@@ -16,11 +22,34 @@ std::atomic<bool> g_running{true};
 // stops the loop when user presses Ctrl+C or system stops the service
 void handle_signal(int /*sig*/) { g_running.store(false); }
 
+void print_usage(const char* prog) {
+  std::cout << "Kullanim: " << prog
+            << " [--sample-interval sn] [--flush-interval sn] [--db dosya_yolu]\n";
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char* argv[]) {
   std::signal(SIGINT, handle_signal);
   std::signal(SIGTERM, handle_signal);
+
+  powertracker::DaemonConfig config;
+  for (int i = 1; i < argc; ++i) {
+    const std::string arg = argv[i];
+    if (arg == "--sample-interval" && i + 1 < argc) {
+      config.sample_interval_sec = std::max(1, std::stoi(argv[++i]));
+    } else if (arg == "--flush-interval" && i + 1 < argc) {
+      config.flush_interval_sec = std::max(1, std::stoi(argv[++i]));
+    } else if (arg == "--db" && i + 1 < argc) {
+      config.db_path = argv[++i];
+    } else if (arg == "--help" || arg == "-h") {
+      print_usage(argv[0]);
+      return 0;
+    }
+  }
+  if (config.flush_interval_sec < config.sample_interval_sec) {
+    config.flush_interval_sec = config.sample_interval_sec;
+  }
 
   auto source = powertracker::create_best_power_source();
   if (!source) {
@@ -29,11 +58,41 @@ int main() {
     return 1;
   }
 
-  std::cout << "[power-tracker-daemon] Surec guc kaynagi: "
-            << source->description() << "\n";
+  powertracker::Storage storage(config.db_path);
+  if (!storage.init()) {
+    return 1;
+  }
+  powertracker::RollupEngine rollup(storage);
 
-  // std::move hands ownership of 'source' to PowerEstimator
   powertracker::PowerEstimator estimator(std::move(source));
+
+  // check battery state and open/close session on startup
+  const auto now_sys = std::chrono::system_clock::now();
+  std::string current_date = powertracker::format_local_date(now_sys);
+  std::optional<int64_t> active_session_id = storage.get_open_session_id();
+
+  if (auto bat = estimator.battery_monitor().read()) {
+    if (bat->is_on_battery && !active_session_id) {
+      active_session_id = storage.start_battery_session(
+          powertracker::to_unix_seconds(now_sys), bat->capacity_percent);
+    } else if (!bat->is_on_battery && active_session_id) {
+      // laptop was plugged in while daemon was off -> close old session
+      rollup.finalize_battery_session(*active_session_id,
+                                      powertracker::to_unix_seconds(now_sys),
+                                      bat->capacity_percent);
+      active_session_id = std::nullopt;
+    }
+  }
+
+  // catch-up rollup for any past days missed while computer was powered off
+  rollup.rollup_completed_days(current_date);
+  rollup.purge_obsolete_raw_data(current_date, active_session_id);
+
+  std::cout << "[power-tracker-daemon] Surec guc kaynagi: "
+            << estimator.power_source().description() << "\n";
+  std::cout << "[power-tracker-daemon] Veritabani: " << config.db_path
+            << " | Okuma: " << config.sample_interval_sec
+            << "s | Diske yazma: " << config.flush_interval_sec << "s\n";
   if (estimator.battery_monitor().has_battery()) {
     std::cout << "[power-tracker-daemon] Pil izleyici aktif: "
               << estimator.battery_monitor().battery_name() << "\n";
@@ -45,8 +104,14 @@ int main() {
 
   estimator.sample();  // first reading to set starting values
 
+  std::vector<powertracker::SystemPowerSnapshot> buffer;
+  auto last_flush = std::chrono::steady_clock::now();
+
   while (g_running.load()) {
-    std::this_thread::sleep_for(std::chrono::seconds(1));
+    // sleep in 1-second steps so Ctrl+C stops the daemon quickly
+    for (int s = 0; s < config.sample_interval_sec && g_running.load(); ++s) {
+      std::this_thread::sleep_for(std::chrono::seconds(1));
+    }
     if (!g_running.load()) {
       break;
     }
@@ -56,15 +121,65 @@ int main() {
       continue;
     }
 
+    const int64_t snap_time = powertracker::to_unix_seconds(snapshot->timestamp);
+    const std::string snap_date = powertracker::format_local_date(snapshot->timestamp);
+
+    // handle AC <-> Battery transitions before adding the new snapshot
     if (snapshot->transition == powertracker::PowerTransition::SwitchedToBattery) {
-      std::cout << "\n>>> [OLAY] Cihaz prizden cikarildi: Pil oturumu ve ACPI "
-                   "desarj olcumu basladi.\n";
+      if (!buffer.empty()) {
+        storage.flush_batch(buffer, active_session_id);
+        buffer.clear();
+        last_flush = std::chrono::steady_clock::now();
+      }
+      const int bat_pct = snapshot->battery ? snapshot->battery->capacity_percent : -1;
+      active_session_id = storage.start_battery_session(snap_time, bat_pct);
+      std::cout << "\n>>> [OLAY] Cihaz prizden cikarildi: Yeni pil oturumu basladi.\n";
     } else if (snapshot->transition == powertracker::PowerTransition::SwitchedToAC) {
-      std::cout << "\n>>> [OLAY] Cihaz sarja takildi: ACPI desarj olcumu durdu "
-                   "(oturum ozetleme tetikleyicisi).\n";
+      if (!buffer.empty()) {
+        storage.flush_batch(buffer, active_session_id);
+        buffer.clear();
+        last_flush = std::chrono::steady_clock::now();
+      }
+      if (active_session_id) {
+        const int bat_pct = snapshot->battery ? snapshot->battery->capacity_percent : -1;
+        rollup.finalize_battery_session(*active_session_id, snap_time, bat_pct);
+        active_session_id = std::nullopt;
+        const int purged = rollup.purge_obsolete_raw_data(snap_date, active_session_id);
+        std::cout << "\n>>> [OLAY] Cihaz sarja takildi: Pil oturumu ozetlendi";
+        if (purged > 0) {
+          std::cout << " (" << purged << " eski ham kayit temizlendi)";
+        }
+        std::cout << ".\n";
+      }
     }
 
-    // '->' accesses fields inside std::optional directly
+    buffer.push_back(*snapshot);
+
+    // flush RAM buffer to SQLite when flush_interval_sec has passed
+    const auto now_steady = std::chrono::steady_clock::now();
+    const auto since_flush =
+        std::chrono::duration_cast<std::chrono::seconds>(now_steady - last_flush).count();
+    if (since_flush >= config.flush_interval_sec && !buffer.empty()) {
+      storage.flush_batch(buffer, active_session_id);
+      buffer.clear();
+      last_flush = now_steady;
+    }
+
+    // detect midnight / day change
+    if (snap_date != current_date) {
+      if (!buffer.empty()) {
+        storage.flush_batch(buffer, active_session_id);
+        buffer.clear();
+        last_flush = now_steady;
+      }
+      rollup.rollup_completed_days(snap_date);
+      rollup.purge_obsolete_raw_data(snap_date, active_session_id);
+      current_date = snap_date;
+      std::cout << "\n>>> [OLAY] Gun degisti (" << current_date
+                << "): Gunluk ozet guncellendi.\n";
+    }
+
+    // console summary output
     std::cout << "\n=== CPU Gucu ["
               << powertracker::to_string(snapshot->source_type)
               << "] | Toplam: " << std::fixed << std::setprecision(2)
@@ -98,6 +213,12 @@ int main() {
     }
   }
 
-  std::cout << "\n[power-tracker-daemon] Guvenli sekilde kapatildi.\n";
+  // flush remaining buffered samples before exiting
+  if (!buffer.empty()) {
+    storage.flush_batch(buffer, active_session_id);
+    buffer.clear();
+  }
+
+  std::cout << "\n[power-tracker-daemon] Veriler kaydedildi ve guvenli sekilde kapatildi.\n";
   return 0;
 }
