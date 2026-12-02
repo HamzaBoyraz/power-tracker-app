@@ -1,0 +1,43 @@
+#pragma once
+
+// D-Bus names shared by the daemon (server) and the Qt GUI (client).
+// Both sides include this header so the names can never get out of sync.
+//
+// Interface summary (signatures use D-Bus type codes:
+//   s=string, i=int32, x=int64, d=double, b=bool, a(...)=array of structs)
+//
+//   GetSnapshot() -> (x timestamp, s source, d total_watts, d cpu_percent,
+//                     b on_battery, i battery_percent, s battery_status,
+//                     d battery_watts, d battery_health,
+//                     a(iisddd) processes)
+//       Latest measurement. battery_* values are -1 / "" when unknown.
+//       Each process: (pid, ppid, name, cpu_percent, watts, energy_joules)
+//
+//   GetAppUsage(s range) -> a(sdd)
+//       Energy per application: (app_name, energy_joules, active_seconds).
+//       range: "24h"     -> last 24 hours
+//              "session" -> since the laptop was last unplugged
+//              "week"    -> last 7 days (today included)
+//
+//   GetSessionInfo() -> (b exists, b is_open, x start_time, x end_time,
+//                        i start_percent, i end_percent)
+//       The battery session used by GetAppUsage("session").
+//
+//   FreezeProcess(i pid)              -> (b ok, s message)   SIGSTOP
+//   ResumeProcess(i pid)              -> (b ok, s message)   SIGCONT
+//   SetProcessPriority(i pid, i nice) -> (b ok, s message)   renice
+//       A normal user may only control his/her own processes and may only
+//       lower the priority (raise the nice value). root may do anything.
+
+namespace powertracker::dbus {
+
+inline constexpr const char* kServiceName = "org.pardus.PowerTracker";
+inline constexpr const char* kObjectPath = "/org/pardus/PowerTracker";
+inline constexpr const char* kInterface = "org.pardus.PowerTracker1";
+
+// range names accepted by GetAppUsage
+inline constexpr const char* kRange24h = "24h";
+inline constexpr const char* kRangeSession = "session";
+inline constexpr const char* kRangeWeek = "week";
+
+}  // namespace powertracker::dbus

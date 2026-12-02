@@ -1,5 +1,6 @@
 #include "rollup_engine.hpp"
 
+#include <chrono>
 #include <iostream>
 
 namespace powertracker {
@@ -187,7 +188,10 @@ int RollupEngine::purge_obsolete_raw_data(
   }
 
   // double-lock rule: delete ONLY rows older than today_date AND not in an open session
+  // + keep raw rows for the last 24 hours, so the GUI can show "last 24 hours"
+  //   usage even right after midnight (they are already in daily_summary)
   const int64_t active_id = active_session_id.value_or(-1);
+  const int64_t cutoff_24h = to_unix_seconds(std::chrono::system_clock::now()) - 24 * 3600;
 
   const char* del_proc_sql = R"SQL(
     DELETE FROM raw_process_samples
@@ -196,7 +200,8 @@ int RollupEngine::purge_obsolete_raw_data(
       AND (session_id IS NULL OR (
             session_id != ? AND
             session_id IN (SELECT id FROM charge_sessions WHERE is_closed = 1)
-          ));
+          ))
+      AND timestamp < ?;
   )SQL";
 
   const char* del_sys_sql = R"SQL(
@@ -205,7 +210,8 @@ int RollupEngine::purge_obsolete_raw_data(
       AND (session_id IS NULL OR (
             session_id != ? AND
             session_id IN (SELECT id FROM charge_sessions WHERE is_closed = 1)
-          ));
+          ))
+      AND timestamp < ?;
   )SQL";
 
   int deleted_rows = 0;
@@ -217,6 +223,7 @@ int RollupEngine::purge_obsolete_raw_data(
   }
   sqlite3_bind_text(proc_stmt, 1, today_date.c_str(), -1, SQLITE_TRANSIENT);
   sqlite3_bind_int64(proc_stmt, 2, active_id);
+  sqlite3_bind_int64(proc_stmt, 3, cutoff_24h);
   if (sqlite3_step(proc_stmt) != SQLITE_DONE) {
     sqlite3_finalize(proc_stmt);
     storage_.exec("ROLLBACK;");
@@ -232,6 +239,7 @@ int RollupEngine::purge_obsolete_raw_data(
   }
   sqlite3_bind_text(sys_stmt, 1, today_date.c_str(), -1, SQLITE_TRANSIENT);
   sqlite3_bind_int64(sys_stmt, 2, active_id);
+  sqlite3_bind_int64(sys_stmt, 3, cutoff_24h);
   if (sqlite3_step(sys_stmt) != SQLITE_DONE) {
     sqlite3_finalize(sys_stmt);
     storage_.exec("ROLLBACK;");

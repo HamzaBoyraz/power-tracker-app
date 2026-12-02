@@ -8,7 +8,7 @@ Requires=dbus.service
 # D-Bus ismi (org.pardus.PowerTracker) alininca systemd servisi hazir sayar
 Type=dbus
 BusName=org.pardus.PowerTracker
-ExecStart=/usr/bin/power-tracker-daemon --db /var/lib/powertracker/power.db
+ExecStart=@BINDIR@/power-tracker-daemon --db /var/lib/powertracker/power.db --quiet
 Restart=on-failure
 RestartSec=3
 

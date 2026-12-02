@@ -2,6 +2,7 @@
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <cstdio>
 #include <iomanip>
 #include <iostream>
 #include <optional>
@@ -9,10 +10,12 @@
 #include <thread>
 #include <vector>
 
+#include "dbus_service.hpp"
 #include "power_estimator.hpp"
 #include "power_source.hpp"
 #include "rollup_engine.hpp"
 #include "storage.hpp"
+#include "usage_queries.hpp"
 
 namespace {
 
@@ -24,16 +27,28 @@ void handle_signal(int /*sig*/) { g_running.store(false); }
 
 void print_usage(const char* prog) {
   std::cout << "Kullanim: " << prog
-            << " [--sample-interval sn] [--flush-interval sn] [--db dosya_yolu]\n";
+            << " [--sample-interval sn] [--flush-interval sn] [--db dosya_yolu]\n"
+               "           [--session-bus] [--no-dbus] [--quiet]\n\n"
+               "  --session-bus  D-Bus servisini sistem yerine kullanici oturumu veri\n"
+               "                 yolunda yayinla (kurulum yapmadan test icin)\n"
+               "  --no-dbus      D-Bus servisini acma, yalnizca olc ve kaydet\n"
+               "  --quiet        Her olcumde surec tablosunu terminale yazma\n";
 }
 
 }  // namespace
 
 int main(int argc, char* argv[]) {
+  // line-buffered output: under systemd stdout is not a terminal, so without
+  // this the log lines would reach `journalctl` only in large delayed chunks
+  std::setvbuf(stdout, nullptr, _IOLBF, 0);
+
   std::signal(SIGINT, handle_signal);
   std::signal(SIGTERM, handle_signal);
 
   powertracker::DaemonConfig config;
+  bool use_session_bus = false;
+  bool enable_dbus = true;
+  bool quiet = false;
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
     if (arg == "--sample-interval" && i + 1 < argc) {
@@ -42,6 +57,12 @@ int main(int argc, char* argv[]) {
       config.flush_interval_sec = std::max(1, std::stoi(argv[++i]));
     } else if (arg == "--db" && i + 1 < argc) {
       config.db_path = argv[++i];
+    } else if (arg == "--session-bus") {
+      use_session_bus = true;
+    } else if (arg == "--no-dbus") {
+      enable_dbus = false;
+    } else if (arg == "--quiet") {
+      quiet = true;
     } else if (arg == "--help" || arg == "-h") {
       print_usage(argv[0]);
       return 0;
@@ -65,12 +86,33 @@ int main(int argc, char* argv[]) {
   powertracker::RollupEngine rollup(storage);
 
   powertracker::PowerEstimator estimator(std::move(source));
+  powertracker::UsageQueries queries(storage);
+
+  // samples are collected in RAM and written to SQLite every flush_interval_sec
+  std::vector<powertracker::SystemPowerSnapshot> buffer;
+  auto last_flush = std::chrono::steady_clock::now();
+  std::optional<int64_t> active_session_id = storage.get_open_session_id();
+
+  // the GUI asks for usage over D-Bus; write buffered samples first so the
+  // answer includes the last few seconds as well
+  auto flush_pending = [&]() {
+    if (!buffer.empty()) {
+      storage.flush_batch(buffer, active_session_id);
+      buffer.clear();
+      last_flush = std::chrono::steady_clock::now();
+    }
+  };
+
+  powertracker::DbusService dbus_service(queries, flush_pending);
+  if (enable_dbus && !dbus_service.start(use_session_bus)) {
+    std::cerr << "[power-tracker-daemon] D-Bus servisi baslatilamadi. "
+                 "D-Bus olmadan calistirmak icin: --no-dbus\n";
+    return 1;
+  }
 
   // check battery state and open/close session on startup
   const auto now_sys = std::chrono::system_clock::now();
   std::string current_date = powertracker::format_local_date(now_sys);
-  std::optional<int64_t> active_session_id = storage.get_open_session_id();
-
   if (auto bat = estimator.battery_monitor().read()) {
     if (bat->is_on_battery && !active_session_id) {
       active_session_id = storage.start_battery_session(
@@ -104,14 +146,17 @@ int main(int argc, char* argv[]) {
 
   estimator.sample();  // first reading to set starting values
 
-  std::vector<powertracker::SystemPowerSnapshot> buffer;
-  auto last_flush = std::chrono::steady_clock::now();
+  auto next_sample = std::chrono::steady_clock::now();
+  auto last_purge = std::chrono::steady_clock::now();
 
   while (g_running.load()) {
-    // sleep in 1-second steps so Ctrl+C stops the daemon quickly
-    for (int s = 0; s < config.sample_interval_sec && g_running.load(); ++s) {
-      std::this_thread::sleep_for(std::chrono::seconds(1));
+    // wait until the next sample is due; meanwhile answer D-Bus requests.
+    // (without D-Bus this simply sleeps, checking Ctrl+C every second)
+    next_sample += std::chrono::seconds(config.sample_interval_sec);
+    if (next_sample < std::chrono::steady_clock::now()) {
+      next_sample = std::chrono::steady_clock::now();  // we fell behind; do not burst
     }
+    dbus_service.process_until(next_sample, g_running);
     if (!g_running.load()) {
       break;
     }
@@ -120,6 +165,7 @@ int main(int argc, char* argv[]) {
     if (!snapshot) {
       continue;
     }
+    dbus_service.update_snapshot(*snapshot);
 
     const int64_t snap_time = powertracker::to_unix_seconds(snapshot->timestamp);
     const std::string snap_date = powertracker::format_local_date(snapshot->timestamp);
@@ -175,8 +221,19 @@ int main(int argc, char* argv[]) {
       rollup.rollup_completed_days(snap_date);
       rollup.purge_obsolete_raw_data(snap_date, active_session_id);
       current_date = snap_date;
+      last_purge = now_steady;
       std::cout << "\n>>> [OLAY] Gun degisti (" << current_date
                 << "): Gunluk ozet guncellendi.\n";
+    }
+
+    // raw samples are kept for 24 hours; delete older ones once an hour
+    if (now_steady - last_purge >= std::chrono::hours(1)) {
+      rollup.purge_obsolete_raw_data(current_date, active_session_id);
+      last_purge = now_steady;
+    }
+
+    if (quiet) {
+      continue;
     }
 
     // console summary output

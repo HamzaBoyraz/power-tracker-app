@@ -6,19 +6,14 @@ daemon_sources = files(
   'battery_monitor.cpp',
   'storage.cpp',
   'rollup_engine.cpp',
+  'usage_queries.cpp',
+  'process_control.cpp',
+  'dbus_service.cpp',
 )
-
-daemon_deps = [thread_dep]
-if sqlite_dep.found()
-  daemon_deps += sqlite_dep
-endif
-if systemd_dep.found()
-  daemon_deps += systemd_dep
-endif
 
 executable('power-tracker-daemon',
   daemon_sources,
   include_directories : inc_common,
-  dependencies : daemon_deps,
+  dependencies : [thread_dep, sqlite_dep, systemd_dep],
   install : true
 )

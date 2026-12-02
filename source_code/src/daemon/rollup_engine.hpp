@@ -24,6 +24,7 @@ class RollupEngine {
   // deletes raw rows only if BOTH conditions hold:
   // 1) recorded before today_date (and already rolled up into daily_summary)
   // 2) does not belong to an open/active battery session
+  // 3) older than 24 hours (raw data is kept for the last 24 hours)
   int purge_obsolete_raw_data(const std::string& today_date,
                               std::optional<int64_t> active_session_id);
 
