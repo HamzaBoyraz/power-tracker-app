@@ -1,0 +1,24 @@
+[Unit]
+Description=Pardus PowerTracker - surec bazli guc ve pil izleme servisi
+Documentation=https://github.com/HamzaBoyraz/power-tracker-app
+After=dbus.service
+Requires=dbus.service
+
+[Service]
+# D-Bus ismi (org.pardus.PowerTracker) alininca systemd servisi hazir sayar
+Type=dbus
+BusName=org.pardus.PowerTracker
+ExecStart=/usr/bin/power-tracker-daemon --db /var/lib/powertracker/power.db
+Restart=on-failure
+RestartSec=3
+
+# /var/lib/powertracker klasorunu systemd olusturur
+StateDirectory=powertracker
+
+# Daemon'u gereksiz yetkilerden arindir (guvenlik sertlestirmesi)
+ProtectHome=read-only
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,9 +1,12 @@
-# Meson / Ninja derleme çıktıları 
-/build/
-/builddir/
-/subprojects/*
-!/subprojects/*.wrap
+# Meson / Ninja derleme çıktıları (source_code/build gibi her seviyede)
+build/
+builddir/
+source_code/subprojects/*
+!source_code/subprojects/*.wrap
 compile_commands.json
+
+# Teslim zip dosyası
+*.zip
 
 # Yerel test veritabanları (SQLite)
 *.db
