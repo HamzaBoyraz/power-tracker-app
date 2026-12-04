@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 
+#include "policy_manager.hpp"
 #include "process_control.hpp"
 #include "types.hpp"
 #include "usage_queries.hpp"
@@ -31,7 +32,7 @@ namespace powertracker {
 class DbusService {
  public:
   // flush_pending writes the RAM buffer to SQLite so queries see the latest data
-  DbusService(UsageQueries& queries, std::function<void()> flush_pending);
+  DbusService(UsageQueries& queries, PolicyManager& policies, std::function<void()> flush_pending);
   ~DbusService();
 
   DbusService(const DbusService&) = delete;
@@ -63,6 +64,8 @@ class DbusService {
   int handle_get_power_history(sd_bus_message* m);
   int handle_get_battery_details(sd_bus_message* m);
   int handle_get_battery_history(sd_bus_message* m);
+  int handle_get_app_policies(sd_bus_message* m);
+  int handle_set_app_policy(sd_bus_message* m);
 
   // average battery discharge power over the history window (-1 = unknown)
   double average_discharge_watts() const;
@@ -71,6 +74,7 @@ class DbusService {
   std::optional<uid_t> caller_uid(sd_bus_message* m) const;
 
   UsageQueries& queries_;
+  PolicyManager& policies_;
   std::function<void()> flush_pending_;
   ProcessControl control_;
   std::optional<SystemPowerSnapshot> last_snapshot_;

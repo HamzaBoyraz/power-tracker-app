@@ -41,6 +41,14 @@
 //   GetBatteryHistory() -> a(xd)
 //       Battery percent per minute, since unplugged (else the last 6 hours).
 //
+//   GetAppPolicies() -> (b cpu_limit_supported, a(si) rules)
+//       Battery rules of the CALLING user: (app_name, level)
+//       level 0 Sınırsız, 1 Optimize (nice 10), 2 Kısıtlı (nice 19 + 25% CPU)
+//
+//   SetAppPolicy(s app, i level) -> (b ok, s message)
+//       Stores a rule for the calling user; applied only while on battery,
+//       and only to that user's own processes. level 0 removes the rule.
+//
 //   FreezeProcess(i pid)              -> (b ok, s message)   SIGSTOP
 //   ResumeProcess(i pid)              -> (b ok, s message)   SIGCONT
 //   SetProcessPriority(i pid, i nice) -> (b ok, s message)   renice

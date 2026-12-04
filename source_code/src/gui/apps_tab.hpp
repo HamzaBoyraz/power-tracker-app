@@ -4,9 +4,12 @@
 // the daemon). A range selector chooses Şimdi / Son 24 saat / Son şarjdan
 // beri / Son 7 gün; the right panel shows the selected application.
 
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QWidget>
+
+#include <functional>
 
 #include "tracker_client.hpp"
 
@@ -25,6 +28,8 @@ class AppsTab : public QWidget {
   void setProcesses(const QList<ProcessInfo>& processes);  // live data, every 2 s
   void refreshHistory();       // range data from the database (every 30 s / on show)
   void selectApp(const QString& app);
+  // shows messages in the status bar
+  void setReporter(std::function<void(const QString&)> report) { report_ = std::move(report); }
 
  private:
   struct AppRow {
@@ -62,4 +67,14 @@ class AppsTab : public QWidget {
   HourHistogram* histogram_ = nullptr;
   QListWidget* procList_ = nullptr;
   bool menuOpen_ = false;
+
+  // battery restrictions
+  void loadPolicies();
+  void setPolicy(const QString& app, int level);
+  int policyOf(const QString& app) const { return policies_.value(app, 0); }
+  QHash<QString, int> policies_;
+  std::function<void(const QString&)> report_;
+  bool cpuLimitSupported_ = false;
+  QButtonGroup* policyGroup_ = nullptr;
+  QLabel* policyNote_ = nullptr;
 };

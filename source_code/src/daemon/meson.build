@@ -9,6 +9,7 @@ daemon_sources = files(
   'app_resolver.cpp',
   'usage_queries.cpp',
   'process_control.cpp',
+  'policy_manager.cpp',
   'dbus_service.cpp',
 )
 

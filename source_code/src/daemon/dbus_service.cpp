@@ -73,6 +73,16 @@ constexpr const char* kIntrospectXml = R"XML(<!DOCTYPE node PUBLIC "-//freedeskt
     <method name="GetBatteryHistory">
       <arg name="points" type="a(xd)" direction="out"/>
     </method>
+    <method name="GetAppPolicies">
+      <arg name="cpu_limit_supported" type="b" direction="out"/>
+      <arg name="policies" type="a(si)" direction="out"/>
+    </method>
+    <method name="SetAppPolicy">
+      <arg name="app" type="s" direction="in"/>
+      <arg name="level" type="i" direction="in"/>
+      <arg name="ok" type="b" direction="out"/>
+      <arg name="message" type="s" direction="out"/>
+    </method>
     <method name="FreezeProcess">
       <arg name="pid" type="i" direction="in"/>
       <arg name="ok" type="b" direction="out"/>
@@ -115,8 +125,9 @@ int reply_app_list(sd_bus_message* m, const std::vector<AppEnergySummary>& apps)
 
 }  // namespace
 
-DbusService::DbusService(UsageQueries& queries, std::function<void()> flush_pending)
-    : queries_(queries), flush_pending_(std::move(flush_pending)) {}
+DbusService::DbusService(UsageQueries& queries, PolicyManager& policies,
+                         std::function<void()> flush_pending)
+    : queries_(queries), policies_(policies), flush_pending_(std::move(flush_pending)) {}
 
 DbusService::~DbusService() {
   if (slot_ != nullptr) {
@@ -218,6 +229,12 @@ int DbusService::on_message(sd_bus_message* m, void* userdata, sd_bus_error* /*r
   }
   if (sd_bus_message_is_method_call(m, dbus::kInterface, "GetBatteryHistory")) {
     return self->handle_get_battery_history(m);
+  }
+  if (sd_bus_message_is_method_call(m, dbus::kInterface, "GetAppPolicies")) {
+    return self->handle_get_app_policies(m);
+  }
+  if (sd_bus_message_is_method_call(m, dbus::kInterface, "SetAppPolicy")) {
+    return self->handle_set_app_policy(m);
   }
   for (const char* member : {"FreezeProcess", "ResumeProcess", "SetProcessPriority"}) {
     if (sd_bus_message_is_method_call(m, dbus::kInterface, member)) {
@@ -430,6 +447,42 @@ int DbusService::handle_get_battery_history(sd_bus_message* m) {
   if (r >= 0) r = sd_bus_send(nullptr, reply, nullptr);
   sd_bus_message_unref(reply);
   return r < 0 ? r : 1;
+}
+
+int DbusService::handle_get_app_policies(sd_bus_message* m) {
+  const auto uid = caller_uid(m);
+  if (!uid) {
+    return sd_bus_reply_method_errorf(m, kErrAccessDenied, "İsteği gönderen kullanıcı belirlenemedi");
+  }
+  sd_bus_message* reply = nullptr;
+  int r = sd_bus_message_new_method_return(m, &reply);
+  if (r < 0) return r;
+  r = sd_bus_message_append(reply, "b", policies_.cgroup_supported() ? 1 : 0);
+  if (r >= 0) r = sd_bus_message_open_container(reply, 'a', "(si)");
+  for (const auto& [app, level] : policies_.policies_of(*uid)) {
+    if (r < 0) break;
+    r = sd_bus_message_append(reply, "(si)", app.c_str(), level);
+  }
+  if (r >= 0) r = sd_bus_message_close_container(reply);
+  if (r >= 0) r = sd_bus_send(nullptr, reply, nullptr);
+  sd_bus_message_unref(reply);
+  return r < 0 ? r : 1;
+}
+
+int DbusService::handle_set_app_policy(sd_bus_message* m) {
+  const char* app = nullptr;
+  int32_t level = 0;
+  int r = sd_bus_message_read(m, "si", &app, &level);
+  if (r < 0) return r;
+  const auto uid = caller_uid(m);
+  if (!uid) {
+    return sd_bus_reply_method_errorf(m, kErrAccessDenied, "İsteği gönderen kullanıcı belirlenemedi");
+  }
+  // the rule is stored for the CALLER: it only affects the caller's own processes
+  std::string message;
+  const bool ok = policies_.set_policy(app ? app : "", *uid, level, message);
+  std::cout << "[kisitlama] uid=" << *uid << " " << (app ? app : "") << " -> " << level << "\n";
+  return sd_bus_reply_method_return(m, "bs", ok ? 1 : 0, message.c_str());
 }
 
 std::optional<uid_t> DbusService::caller_uid(sd_bus_message* m) const {

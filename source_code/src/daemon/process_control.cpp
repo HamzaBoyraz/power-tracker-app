@@ -155,6 +155,19 @@ ControlResult ProcessControl::resume(pid_t pid, uid_t caller_uid) const {
   return {true, name + " yeniden çalışıyor."};
 }
 
+int ProcessControl::renice_all_threads(pid_t pid, int nice_value) {
+  int changed = 0;
+  std::error_code ec;
+  for (const auto& entry :
+       fs::directory_iterator("/proc/" + std::to_string(pid) + "/task", ec)) {
+    const int tid = std::atoi(entry.path().filename().c_str());
+    if (tid > 0 && setpriority(PRIO_PROCESS, static_cast<id_t>(tid), nice_value) == 0) {
+      ++changed;
+    }
+  }
+  return changed;
+}
+
 ControlResult ProcessControl::set_priority(pid_t pid, int nice_value,
                                            uid_t caller_uid) const {
   ControlResult check = check_permission(pid, caller_uid);
@@ -181,15 +194,7 @@ ControlResult ProcessControl::set_priority(pid_t pid, int nice_value,
   // On Linux, setpriority(PRIO_PROCESS, pid) changes only ONE thread.
   // Multi-threaded apps (browsers) have many threads in /proc/<pid>/task,
   // so we renice every thread to affect the whole process.
-  int changed = 0;
-  std::error_code ec;
-  for (const auto& entry :
-       fs::directory_iterator("/proc/" + std::to_string(pid) + "/task", ec)) {
-    const int tid = std::atoi(entry.path().filename().c_str());
-    if (tid > 0 && setpriority(PRIO_PROCESS, static_cast<id_t>(tid), nice_value) == 0) {
-      ++changed;
-    }
-  }
+  const int changed = renice_all_threads(pid, nice_value);
   if (changed == 0) {
     return {false, name + " önceliği değiştirilemedi."};
   }

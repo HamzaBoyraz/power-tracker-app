@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "dbus_service.hpp"
+#include "policy_manager.hpp"
 #include "power_estimator.hpp"
 #include "power_source.hpp"
 #include "rollup_engine.hpp"
@@ -103,7 +104,11 @@ int main(int argc, char* argv[]) {
     }
   };
 
-  powertracker::DbusService dbus_service(queries, flush_pending);
+  // battery restrictions (Sınırsız / Optimize / Kısıtlı) per application
+  powertracker::PolicyManager policies(storage);
+  policies.init();
+
+  powertracker::DbusService dbus_service(queries, policies, flush_pending);
   if (enable_dbus && !dbus_service.start(use_session_bus)) {
     std::cerr << "[power-tracker-daemon] D-Bus servisi baslatilamadi. "
                  "D-Bus olmadan calistirmak icin: --no-dbus\n";
@@ -166,6 +171,7 @@ int main(int argc, char* argv[]) {
       continue;
     }
     dbus_service.update_snapshot(*snapshot);
+    policies.enforce(*snapshot);  // apply / undo battery restrictions
 
     const int64_t snap_time = powertracker::to_unix_seconds(snapshot->timestamp);
     const std::string snap_date = powertracker::format_local_date(snapshot->timestamp);
@@ -273,6 +279,9 @@ int main(int argc, char* argv[]) {
                 << proc.cumulative_energy_joules << "\n";
     }
   }
+
+  // undo every battery restriction (nice values, cgroups) before exiting
+  policies.restore_all();
 
   // flush remaining buffered samples before exiting
   if (!buffer.empty()) {

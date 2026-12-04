@@ -6,6 +6,7 @@
 // lastError() tells why (e.g. the daemon is not running).
 
 #include <QDBusConnection>
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QVariantList>
@@ -108,6 +109,15 @@ class TrackerClient {
   std::optional<QList<PowerPoint>> powerHistory();
   std::optional<BatteryDetails> batteryDetails();
   std::optional<QList<LevelPoint>> batteryHistory();
+
+  // battery restriction rules of the current user: app -> level
+  // (0 Sınırsız, 1 Optimize, 2 Kısıtlı); cpuLimitSupported = cgroup v2 available
+  struct Policies {
+    bool cpuLimitSupported = false;
+    QHash<QString, int> levels;
+  };
+  std::optional<Policies> appPolicies();
+  ControlReply setAppPolicy(const QString& app, int level);
 
   ControlReply freeze(int pid);
   ControlReply resume(int pid);

@@ -26,7 +26,18 @@
 
 namespace {
 
-enum Column { kApp, kProcs, kShare, kValue, kColumns };
+enum Column { kApp, kProcs, kShare, kValue, kPolicy, kColumns };
+
+const char* const kPolicyNames[] = {"Sınırsız", "Optimize", "Kısıtlı"};
+
+QString policyText(int level) { return QString::fromUtf8(kPolicyNames[std::clamp(level, 0, 2)]); }
+
+QColor policyColor(int level) {
+  const auto& pal = theme::current();
+  if (level == 1) return pal.chipBlueText;
+  if (level == 2) return pal.chipPurpleText;
+  return pal.muted;
+}
 
 const char* const kRangeKeys[] = {"", powertracker::dbus::kRange24h,
                                   powertracker::dbus::kRangeSession,
@@ -91,7 +102,8 @@ AppsTab::AppsTab(TrackerClient& client, ProcessActions& actions, QWidget* parent
   // left: application table
   table_ = new QTableWidget(0, kColumns);
   table_->setHorizontalHeaderLabels({QStringLiteral("Uygulama"), QStringLiteral("Süreç"),
-                                     QStringLiteral("Pay"), QStringLiteral("Enerji")});
+                                     QStringLiteral("Pay"), QStringLiteral("Enerji"),
+                                     QStringLiteral("Pil kuralı")});
   table_->verticalHeader()->setVisible(false);
   table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
   table_->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -104,6 +116,7 @@ AppsTab::AppsTab(TrackerClient& client, ProcessActions& actions, QWidget* parent
   table_->horizontalHeader()->setSectionResizeMode(kProcs, QHeaderView::ResizeToContents);
   table_->horizontalHeader()->setSectionResizeMode(kShare, QHeaderView::Stretch);
   table_->horizontalHeader()->setSectionResizeMode(kValue, QHeaderView::ResizeToContents);
+  table_->horizontalHeader()->setSectionResizeMode(kPolicy, QHeaderView::ResizeToContents);
   table_->setIconSize(QSize(20, 20));
   body->addWidget(table_, 5);
 
@@ -142,14 +155,40 @@ AppsTab::AppsTab(TrackerClient& client, ProcessActions& actions, QWidget* parent
   procList_->setMinimumHeight(90);
   dl->addWidget(procList_, 1);
 
+  auto* policyTitle = new QLabel(QStringLiteral("Pil kullanımı kısıtlaması"));
+  policyTitle->setObjectName(QStringLiteral("section"));
+  dl->addWidget(policyTitle);
+  auto* policyBar = new QFrame;
+  policyBar->setObjectName(QStringLiteral("segmentBar"));
+  auto* pbl = new QHBoxLayout(policyBar);
+  pbl->setContentsMargins(3, 3, 3, 3);
+  pbl->setSpacing(2);
+  policyGroup_ = new QButtonGroup(this);
+  for (int i = 0; i < 3; ++i) {
+    auto* b = new QPushButton(policyText(i));
+    b->setObjectName(QStringLiteral("segment"));
+    b->setCheckable(true);
+    b->setCursor(Qt::PointingHandCursor);
+    policyGroup_->addButton(b, i);
+    pbl->addWidget(b, 1);
+  }
+  dl->addWidget(policyBar);
+  policyNote_ = new QLabel;
+  policyNote_->setObjectName(QStringLiteral("muted"));
+  policyNote_->setWordWrap(true);
+  dl->addWidget(policyNote_);
+
   auto* hint = new QLabel(QStringLiteral(
-      "Sağ tık: uygulamanın tüm süreçlerini dondur, devam ettir veya önceliğini düşür."));
+      "Sağ tık: uygulamanın tüm süreçlerini dondur, devam ettir, önceliğini düşür veya pil kuralını değiştir."));
   hint->setObjectName(QStringLiteral("hint"));
   hint->setWordWrap(true);
   dl->addWidget(hint);
   body->addWidget(detail, 4);
   root->addLayout(body, 1);
 
+  connect(policyGroup_, &QButtonGroup::idClicked, this, [this](int level) {
+    if (!selected_.isEmpty()) setPolicy(selected_, level);
+  });
   connect(rangeGroup_, &QButtonGroup::idClicked, this, [this](int id) {
     range_ = id;
     refreshHistory();
@@ -195,6 +234,7 @@ void AppsTab::refreshHistory() {
     const auto usage = client_.appUsage(QString::fromLatin1(kRangeKeys[range_]));
     if (usage) usage_ = *usage;
   }
+  loadPolicies();
   statRangeTitle_->setText(isNow() ? QStringLiteral("Seçili aralık (anlık)") : QStringLiteral("Seçili aralık"));
   histogramApp_.clear();  // force a histogram reload
   rebuildTable();
@@ -260,6 +300,15 @@ void AppsTab::rebuildTable() {
     auto* value = new QTableWidgetItem(isNow() ? formatWatts(r.value) : formatEnergy(r.value));
     value->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
     table_->setItem(i, kValue, value);
+    const int level = policyOf(r.name);
+    auto* policy = new QTableWidgetItem(policyText(level));
+    policy->setForeground(policyColor(level));
+    if (level > 0) {
+      QFont f = policy->font();
+      f.setBold(true);
+      policy->setFont(f);
+    }
+    table_->setItem(i, kPolicy, policy);
     if (r.name == selected_) selectRow = i;
   }
   if (selectRow >= 0) {
@@ -337,6 +386,21 @@ void AppsTab::updateDetail() {
     histogram_->setBars(bars);
   }
 
+  // restriction buttons show the rule of the selected app
+  const int level = policyOf(selected_);
+  if (auto* b = policyGroup_->button(level)) b->setChecked(true);
+  static const char* const notes[] = {
+      "Hiçbir müdahale yapılmaz.",
+      "Cihaz pille çalışırken uygulamanın tüm süreçleri düşük öncelikle (nice 10) çalışır; "
+      "prize takılınca eski haline döner.",
+      "Cihaz pille çalışırken en düşük öncelik (nice 19) ve en fazla tek çekirdeğin %25'i "
+      "kadar işlemci; prize takılınca kaldırılır."};
+  QString note = QString::fromUtf8(notes[level]);
+  if (level == 2 && !cpuLimitSupported_) {
+    note += QStringLiteral(" (Bu sistemde CPU sınırı kullanılamıyor; yalnızca öncelik düşürülür.)");
+  }
+  policyNote_->setText(note);
+
   procList_->clear();
   for (const auto& p : procs) {
     procList_->addItem(QStringLiteral("%1 · %2   —   %3%4")
@@ -371,7 +435,34 @@ void AppsTab::showContextMenu(const QPoint& pos) {
   } else {
     actions_.addToMenu(&menu, pids, label, anyStopped, anyRunning);
   }
+  menu.addSeparator();
+  QMenu* policyMenu = menu.addMenu(QStringLiteral("Pil kısıtlaması"));
+  const int current = policyOf(app);
+  for (int level = 0; level < 3; ++level) {
+    QAction* a = policyMenu->addAction(policyText(level));
+    a->setCheckable(true);
+    a->setChecked(level == current);
+    connect(a, &QAction::triggered, this, [this, app, level] { setPolicy(app, level); });
+  }
   menuOpen_ = true;
   menu.exec(table_->viewport()->mapToGlobal(pos));
   menuOpen_ = false;
+}
+
+void AppsTab::loadPolicies() {
+  if (const auto p = client_.appPolicies()) {
+    policies_ = p->levels;
+    cpuLimitSupported_ = p->cpuLimitSupported;
+  }
+}
+
+void AppsTab::setPolicy(const QString& app, int level) {
+  const ControlReply reply = client_.setAppPolicy(app, level);
+  if (reply.ok) {
+    if (level == 0) policies_.remove(app);
+    else policies_.insert(app, level);
+  }
+  if (report_) report_(reply.message);
+  rebuildTable();
+  updateDetail();
 }

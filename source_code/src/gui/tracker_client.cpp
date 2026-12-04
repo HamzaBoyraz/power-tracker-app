@@ -191,6 +191,29 @@ std::optional<QList<LevelPoint>> TrackerClient::batteryHistory() {
   return result;
 }
 
+std::optional<TrackerClient::Policies> TrackerClient::appPolicies() {
+  const auto args = call(QStringLiteral("GetAppPolicies"));
+  if (!args || args->size() < 2) return std::nullopt;
+  Policies p;
+  p.cpuLimitSupported = args->at(0).toBool();
+  const QDBusArgument list = args->at(1).value<QDBusArgument>();
+  list.beginArray();
+  while (!list.atEnd()) {
+    QString app;
+    int level = 0;
+    list.beginStructure();
+    list >> app >> level;
+    list.endStructure();
+    p.levels.insert(app, level);
+  }
+  list.endArray();
+  return p;
+}
+
+ControlReply TrackerClient::setAppPolicy(const QString& app, int level) {
+  return control(QStringLiteral("SetAppPolicy"), {app, level});
+}
+
 ControlReply TrackerClient::control(const QString& method, const QVariantList& args) {
   // measures the full round trip for the "<= 1000 ms" success criterion
   QElapsedTimer timer;

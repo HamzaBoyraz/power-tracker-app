@@ -63,6 +63,8 @@ MainWindow::MainWindow(bool useSessionBus, QWidget* parent)
   statusBar()->addPermanentWidget(updatedLabel_);
   statusBar()->showMessage(QStringLiteral("Servise bağlanılıyor..."));
 
+  apps_->setReporter([this](const QString& m) { statusBar()->showMessage(m, 10000); });
+
   // "Uygulamasını göster" in the process menu jumps to the Applications tab
   processesTab_->setShowAppHandler([this](const QString& app) {
     tabs_->setCurrentIndex(kApps);

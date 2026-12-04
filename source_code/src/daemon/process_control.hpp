@@ -27,6 +27,11 @@ class ProcessControl {
   ControlResult resume(pid_t pid, uid_t caller_uid) const;
   ControlResult set_priority(pid_t pid, int nice_value, uid_t caller_uid) const;
 
+  // sets the nice value of every thread of a process (no permission checks;
+  // used by the daemon itself, e.g. for battery restrictions).
+  // Returns the number of threads changed.
+  static int renice_all_threads(pid_t pid, int nice_value);
+
  private:
   // checks that the process exists, is not critical and belongs to the caller
   ControlResult check_permission(pid_t pid, uid_t caller_uid) const;
