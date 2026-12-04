@@ -5,9 +5,15 @@ qt6_dep = dependency('qt6', modules : ['Widgets', 'DBus'])
 gui_sources = files(
   'main.cpp',
   'main_window.cpp',
+  'theme.cpp',
   'tracker_client.cpp',
-  'usage_tab.cpp',
-  'pie_chart.cpp',
+  'widgets.cpp',
+  'process_actions.cpp',
+  'overview_tab.cpp',
+  'apps_tab.cpp',
+  'processes_tab.cpp',
+  'battery_tab.cpp',
+  'settings_tab.cpp',
 )
 
 executable('power-tracker-gui',

@@ -1,89 +1,61 @@
 #pragma once
 
+#include <QList>
 #include <QMainWindow>
-#include <QMap>
-#include <QString>
 #include <QTimer>
+
+#include <memory>
 
 #include "tracker_client.hpp"
 
 class QLabel;
-class QProgressBar;
-class QPushButton;
 class QSystemTrayIcon;
 class QTabWidget;
-class QTableWidget;
-class UsageTab;
+class AppsTab;
+class BatteryGauge;
+class BatteryTab;
+class OverviewTab;
+class ProcessActions;
+class ProcessesTab;
+class SettingsTab;
 
-// Main window: live view, three usage tabs, battery health and a tray icon.
-// The window polls the daemon over D-Bus every 2 seconds (live data) and
-// every 30 seconds (usage history).
+// Main window: header, five tabs and the system tray icon.
+// Polls the daemon every 2 s (live data) and every 30 s (history) and hands
+// the results to the tabs; hidden tabs are refreshed when they are opened.
 class MainWindow : public QMainWindow {
  public:
   explicit MainWindow(bool useSessionBus, QWidget* parent = nullptr);
+  ~MainWindow() override;
 
  protected:
-  // closing the window only hides it; the app keeps running in the tray
-  void closeEvent(QCloseEvent* event) override;
+  void closeEvent(QCloseEvent* event) override;  // close = hide to tray
 
  private:
   QWidget* buildHeader();
-  QWidget* buildLiveTab();
-  QWidget* buildBatteryTab();
   void setupTray();
-
   void refreshLive();
-  void refreshUsage();
+  void refreshHistory();
   void setConnected(bool connected, const QString& error = QString());
-  void updateFrozenTable();
-
-  // actions on the selected process
-  int selectedPid(QTableWidget* table) const;
-  QString selectedName(QTableWidget* table) const;
-  void freezeSelected();
-  void resumePid(int pid);
-  void lowerPrioritySelected();
-  void showResult(const ControlReply& reply, const QString& action);
+  void report(const QString& message);
 
   TrackerClient client_;
+  std::unique_ptr<ProcessActions> actions_;
   QTimer liveTimer_;
-  QTimer usageTimer_;
+  QTimer historyTimer_;
+  QList<ProcessInfo> processes_;
 
-  // header
   QLabel* statusPill_ = nullptr;
+  BatteryGauge* headerGauge_ = nullptr;
+  QLabel* headerPercent_ = nullptr;
+  QLabel* updatedLabel_ = nullptr;
   QTabWidget* tabs_ = nullptr;
+  OverviewTab* overview_ = nullptr;
+  AppsTab* apps_ = nullptr;
+  ProcessesTab* processesTab_ = nullptr;
+  BatteryTab* battery_ = nullptr;
+  SettingsTab* settings_ = nullptr;
 
-  // live tab
-  QLabel* powerValue_ = nullptr;
-  QLabel* cpuValue_ = nullptr;
-  QLabel* batteryValue_ = nullptr;
-  QLabel* sourceValue_ = nullptr;
-  QTableWidget* processTable_ = nullptr;
-  QPushButton* freezeButton_ = nullptr;
-  QPushButton* resumeButton_ = nullptr;
-  QPushButton* reniceButton_ = nullptr;
-  QTableWidget* frozenTable_ = nullptr;
-  QPushButton* resumeFrozenButton_ = nullptr;
-  QLabel* lastActionLabel_ = nullptr;
-
-  // usage tabs
-  UsageTab* tab24h_ = nullptr;
-  UsageTab* tabSession_ = nullptr;
-  UsageTab* tabWeek_ = nullptr;
-
-  // battery tab
-  QLabel* batteryInfo_ = nullptr;
-  QProgressBar* healthBar_ = nullptr;
-  QLabel* healthText_ = nullptr;
-
-  QLabel* updatedLabel_ = nullptr;  // "last update" text, right side of the status bar
   QSystemTrayIcon* tray_ = nullptr;
   bool trayHintShown_ = false;
   bool connected_ = false;
-  bool firstRefresh_ = true;
-
-  // processes frozen from this window (pid -> name). A frozen process uses no
-  // CPU, so it drops out of the "top consumers" list; this list keeps it
-  // visible so the user can always undo the action.
-  QMap<int, QString> frozen_;
 };

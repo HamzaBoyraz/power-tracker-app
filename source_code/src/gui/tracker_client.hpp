@@ -49,6 +49,47 @@ struct SessionInfo {
   int endPercent = -1;
 };
 
+// one process from GetProcesses
+struct ProcessInfo {
+  int pid = 0;
+  int ppid = 0;
+  QString name;
+  QString app;          // application (from the PID tree)
+  uint uid = 0;
+  QChar state;          // R running, S sleeping, T stopped, Z zombie...
+  int nice = 0;
+  int threads = 0;
+  double cpuPercent = 0.0;
+  double watts = 0.0;
+  double energyJoules = 0.0;
+  quint64 rssKib = 0;
+};
+
+struct HourBucket {
+  qint64 hourStart = 0;
+  double acJoules = 0.0;
+  double batteryJoules = 0.0;
+};
+
+struct PowerPoint {
+  qint64 time = 0;
+  double cpuWatts = 0.0;
+  double batteryWatts = -1.0;
+};
+
+struct BatteryDetails {
+  double energyNowWh = -1;
+  double energyFullWh = -1;
+  double energyDesignWh = -1;
+  double avgDischargeWatts = -1;
+  double remainingHours = -1;
+};
+
+struct LevelPoint {
+  qint64 time = 0;
+  double percent = 0.0;
+};
+
 struct ControlReply {
   bool ok = false;
   QString message;
@@ -62,6 +103,11 @@ class TrackerClient {
   std::optional<Snapshot> snapshot();
   std::optional<QList<AppUsage>> appUsage(const QString& range);
   std::optional<SessionInfo> sessionInfo();
+  std::optional<QList<ProcessInfo>> processes();
+  std::optional<QList<HourBucket>> hourlyEnergy(const QString& app);  // "" = all apps
+  std::optional<QList<PowerPoint>> powerHistory();
+  std::optional<BatteryDetails> batteryDetails();
+  std::optional<QList<LevelPoint>> batteryHistory();
 
   ControlReply freeze(int pid);
   ControlReply resume(int pid);

@@ -18,23 +18,22 @@
 
 int main(int argc, char* argv[]) {
   QApplication app(argc, argv);
-  QApplication::setApplicationName(QStringLiteral("Pardus PowerTracker"));
+  QApplication::setOrganizationName(QStringLiteral("Pardus"));
+  QApplication::setApplicationName(QStringLiteral("PowerTracker"));
+  QApplication::setApplicationDisplayName(QStringLiteral("Pardus PowerTracker"));
   QApplication::setDesktopFileName(QStringLiteral("power-tracker"));
   QApplication::setWindowIcon(makeAppIcon());
 
-  // Fusion style + our stylesheet look the same on XFCE and GNOME
+  // Fusion + our stylesheet look the same on XFCE and GNOME
   QApplication::setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
-  app.setStyleSheet(theme::styleSheet());
+  theme::init();  // loads the saved theme (dark / light / system) and applies it
 
   // keep running in the tray when the window is closed
   QApplication::setQuitOnLastWindowClosed(false);
 
   const QStringList args = QApplication::arguments();
-  const bool useSessionBus = args.contains(QStringLiteral("--session-bus"));
-  const bool startHidden = args.contains(QStringLiteral("--hidden"));
-
-  MainWindow window(useSessionBus);
-  if (!startHidden) {
+  MainWindow window(args.contains(QStringLiteral("--session-bus")));
+  if (!args.contains(QStringLiteral("--hidden"))) {
     window.show();
   }
   return QApplication::exec();

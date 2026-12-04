@@ -108,6 +108,89 @@ std::optional<SessionInfo> TrackerClient::sessionInfo() {
   return info;
 }
 
+std::optional<QList<ProcessInfo>> TrackerClient::processes() {
+  const auto args = call(QStringLiteral("GetProcesses"));
+  if (!args || args->isEmpty()) return std::nullopt;
+  QList<ProcessInfo> result;
+  const QDBusArgument list = args->at(0).value<QDBusArgument>();
+  list.beginArray();
+  while (!list.atEnd()) {
+    ProcessInfo p;
+    QString state;
+    list.beginStructure();
+    list >> p.pid >> p.ppid >> p.name >> p.app >> p.uid >> state >> p.nice >> p.threads >>
+        p.cpuPercent >> p.watts >> p.energyJoules >> p.rssKib;
+    list.endStructure();
+    p.state = state.isEmpty() ? QChar('?') : state.at(0);
+    result.append(p);
+  }
+  list.endArray();
+  return result;
+}
+
+std::optional<QList<HourBucket>> TrackerClient::hourlyEnergy(const QString& app) {
+  const auto args = call(QStringLiteral("GetHourlyEnergy"), {app});
+  if (!args || args->isEmpty()) return std::nullopt;
+  QList<HourBucket> result;
+  const QDBusArgument list = args->at(0).value<QDBusArgument>();
+  list.beginArray();
+  while (!list.atEnd()) {
+    HourBucket b;
+    list.beginStructure();
+    list >> b.hourStart >> b.acJoules >> b.batteryJoules;
+    list.endStructure();
+    result.append(b);
+  }
+  list.endArray();
+  return result;
+}
+
+std::optional<QList<PowerPoint>> TrackerClient::powerHistory() {
+  const auto args = call(QStringLiteral("GetPowerHistory"));
+  if (!args || args->isEmpty()) return std::nullopt;
+  QList<PowerPoint> result;
+  const QDBusArgument list = args->at(0).value<QDBusArgument>();
+  list.beginArray();
+  while (!list.atEnd()) {
+    PowerPoint p;
+    list.beginStructure();
+    list >> p.time >> p.cpuWatts >> p.batteryWatts;
+    list.endStructure();
+    result.append(p);
+  }
+  list.endArray();
+  return result;
+}
+
+std::optional<BatteryDetails> TrackerClient::batteryDetails() {
+  const auto args = call(QStringLiteral("GetBatteryDetails"));
+  if (!args || args->size() < 5) return std::nullopt;
+  BatteryDetails d;
+  d.energyNowWh = args->at(0).toDouble();
+  d.energyFullWh = args->at(1).toDouble();
+  d.energyDesignWh = args->at(2).toDouble();
+  d.avgDischargeWatts = args->at(3).toDouble();
+  d.remainingHours = args->at(4).toDouble();
+  return d;
+}
+
+std::optional<QList<LevelPoint>> TrackerClient::batteryHistory() {
+  const auto args = call(QStringLiteral("GetBatteryHistory"));
+  if (!args || args->isEmpty()) return std::nullopt;
+  QList<LevelPoint> result;
+  const QDBusArgument list = args->at(0).value<QDBusArgument>();
+  list.beginArray();
+  while (!list.atEnd()) {
+    LevelPoint p;
+    list.beginStructure();
+    list >> p.time >> p.percent;
+    list.endStructure();
+    result.append(p);
+  }
+  list.endArray();
+  return result;
+}
+
 ControlReply TrackerClient::control(const QString& method, const QVariantList& args) {
   // measures the full round trip for the "<= 1000 ms" success criterion
   QElapsedTimer timer;
