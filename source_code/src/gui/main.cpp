@@ -1,24 +1,41 @@
-// Pardus PowerTracker - Qt6 arayuzu (power-tracker-gui)
+// Pardus PowerTracker - Qt6 GUI (power-tracker-gui)
 //
-// Bu dosya simdilik yalnizca bos bir pencere acan baslangic iskeletidir.
-// D-Bus baglantisi ve grafikler 3. asamada (Qt arayuzu) eklenecek.
+// Runs as the normal desktop user. It never reads hardware counters itself:
+// all data comes from power-tracker-daemon (root) over D-Bus, and process
+// interventions are sent to the daemon, which checks permissions.
+//
+// Usage: power-tracker-gui [--session-bus] [--hidden]
+//   --session-bus  talk to a daemon started with --session-bus (testing)
+//   --hidden       start minimized to the system tray
 
 #include <QApplication>
-#include <QLabel>
-#include <QMainWindow>
+#include <QStringList>
+#include <QStyleFactory>
+
+#include "app_icon.hpp"
+#include "main_window.hpp"
+#include "theme.hpp"
 
 int main(int argc, char* argv[]) {
   QApplication app(argc, argv);
-  QApplication::setApplicationName("Pardus PowerTracker");
+  QApplication::setApplicationName(QStringLiteral("Pardus PowerTracker"));
+  QApplication::setDesktopFileName(QStringLiteral("power-tracker"));
+  QApplication::setWindowIcon(makeAppIcon());
 
-  QMainWindow window;
-  window.setWindowTitle("Pardus PowerTracker");
-  window.resize(800, 500);
+  // Fusion style + our stylesheet look the same on XFCE and GNOME
+  QApplication::setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+  app.setStyleSheet(theme::styleSheet());
 
-  auto* label = new QLabel("Pardus PowerTracker arayuzu hazirlaniyor...");
-  label->setAlignment(Qt::AlignCenter);
-  window.setCentralWidget(label);
+  // keep running in the tray when the window is closed
+  QApplication::setQuitOnLastWindowClosed(false);
 
-  window.show();
+  const QStringList args = QApplication::arguments();
+  const bool useSessionBus = args.contains(QStringLiteral("--session-bus"));
+  const bool startHidden = args.contains(QStringLiteral("--hidden"));
+
+  MainWindow window(useSessionBus);
+  if (!startHidden) {
+    window.show();
+  }
   return QApplication::exec();
 }

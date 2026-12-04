@@ -1,0 +1,81 @@
+#pragma once
+
+// D-Bus client: the GUI's only connection to power-tracker-daemon.
+// Every method sends one D-Bus call (see common/dbus_names.hpp) and converts
+// the reply into simple Qt structs. A failed call returns std::nullopt and
+// lastError() tells why (e.g. the daemon is not running).
+
+#include <QDBusConnection>
+#include <QList>
+#include <QString>
+#include <QVariantList>
+
+#include <optional>
+
+struct ProcessRow {
+  int pid = 0;
+  int ppid = 0;
+  QString name;
+  double cpuPercent = 0.0;
+  double watts = 0.0;
+  double energyJoules = 0.0;
+};
+
+struct Snapshot {
+  qint64 timestamp = 0;  // 0 = daemon has not measured anything yet
+  QString source;        // "RAPL" or "Heuristic"
+  double totalWatts = 0.0;
+  double cpuPercent = 0.0;
+  bool onBattery = false;
+  int batteryPercent = -1;  // -1 = no battery
+  QString batteryStatus;
+  double batteryWatts = -1.0;
+  double batteryHealth = -1.0;
+  QList<ProcessRow> processes;
+};
+
+struct AppUsage {
+  QString name;
+  double energyJoules = 0.0;
+  double activeSeconds = 0.0;
+};
+
+struct SessionInfo {
+  bool exists = false;
+  bool isOpen = false;
+  qint64 startTime = 0;
+  qint64 endTime = 0;
+  int startPercent = -1;
+  int endPercent = -1;
+};
+
+struct ControlReply {
+  bool ok = false;
+  QString message;
+  qint64 elapsedMs = 0;  // round trip: GUI -> D-Bus -> daemon -> kernel -> back
+};
+
+class TrackerClient {
+ public:
+  explicit TrackerClient(bool useSessionBus);
+
+  std::optional<Snapshot> snapshot();
+  std::optional<QList<AppUsage>> appUsage(const QString& range);
+  std::optional<SessionInfo> sessionInfo();
+
+  ControlReply freeze(int pid);
+  ControlReply resume(int pid);
+  ControlReply setPriority(int pid, int niceValue);
+
+  QString lastError() const { return lastError_; }
+  bool usesSessionBus() const { return useSessionBus_; }
+
+ private:
+  // sends the call and waits (max 3 s) for the reply; nullopt on error
+  std::optional<QVariantList> call(const QString& method, const QVariantList& args = {});
+  ControlReply control(const QString& method, const QVariantList& args);
+
+  QDBusConnection bus_;
+  bool useSessionBus_;
+  QString lastError_;
+};
