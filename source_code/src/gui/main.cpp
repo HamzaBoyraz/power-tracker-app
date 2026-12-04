@@ -21,8 +21,9 @@ int main(int argc, char* argv[]) {
   QApplication::setOrganizationName(QStringLiteral("Pardus"));
   QApplication::setApplicationName(QStringLiteral("PowerTracker"));
   QApplication::setApplicationDisplayName(QStringLiteral("Pardus PowerTracker"));
-  QApplication::setDesktopFileName(QStringLiteral("power-tracker"));
-  QApplication::setWindowIcon(makeAppIcon());
+  QApplication::setDesktopFileName(QStringLiteral("pardus-powertracker"));
+  // installed icon (data/power-tracker.svg) if available, else the same design drawn in code
+  QApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("power-tracker"), makeAppIcon()));
 
   // Fusion + our stylesheet look the same on XFCE and GNOME
   QApplication::setStyle(QStyleFactory::create(QStringLiteral("Fusion")));

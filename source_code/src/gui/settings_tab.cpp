@@ -150,8 +150,8 @@ SettingsTab::SettingsTab(TrackerClient& client, QWidget* parent) : QWidget(paren
   enabled->setFont(bold);
   enabled->setChecked(ns.enabled);
   notify->addWidget(enabled);
-  auto* options = new QWidget;  // the detailed options, greyed out when switched off
-  auto* optionsLayout = new QVBoxLayout(options);
+  auto* notifyOptions = new QWidget;  // the detailed options, greyed out when switched off
+  auto* optionsLayout = new QVBoxLayout(notifyOptions);
   optionsLayout->setContentsMargins(22, 0, 0, 0);
   auto* highRow = new QHBoxLayout;
   auto* high = new QCheckBox(QStringLiteral("Yüksek tüketim bildirimi: bir uygulama 5 dakika boyunca ortalama"));
@@ -168,8 +168,8 @@ SettingsTab::SettingsTab(TrackerClient& client, QWidget* parent) : QWidget(paren
   auto* low = new QCheckBox(QStringLiteral("Pil %20'nin altına inince uyar ve en çok tüketen 3 uygulamayı göster"));
   low->setChecked(ns.lowBattery);
   optionsLayout->addWidget(low);
-  notify->addWidget(options);
-  options->setEnabled(ns.enabled);
+  notify->addWidget(notifyOptions);
+  notifyOptions->setEnabled(ns.enabled);
   auto saveNotify = [enabled, high, threshold, low] {
     NotifySettings s;
     s.enabled = enabled->isChecked();
@@ -178,8 +178,8 @@ SettingsTab::SettingsTab(TrackerClient& client, QWidget* parent) : QWidget(paren
     s.lowBattery = low->isChecked();
     s.save();
   };
-  connect(enabled, &QCheckBox::toggled, this, [options, saveNotify](bool on) {
-    options->setEnabled(on);
+  connect(enabled, &QCheckBox::toggled, this, [notifyOptions, saveNotify](bool on) {
+    notifyOptions->setEnabled(on);
     saveNotify();
   });
   connect(high, &QCheckBox::toggled, this, saveNotify);

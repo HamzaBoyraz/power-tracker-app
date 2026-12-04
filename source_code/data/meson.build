@@ -16,9 +16,12 @@ install_data('org.pardus.PowerTracker.conf',
   install_dir : get_option('datadir') / 'dbus-1' / 'system.d'
 )
 
-# application menu entry
+# application menu entry and icon
 if get_option('build_gui')
-  install_data('power-tracker.desktop',
+  install_data('pardus-powertracker.desktop',
     install_dir : get_option('datadir') / 'applications'
+  )
+  install_data('power-tracker.svg',
+    install_dir : get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps'
   )
 endif

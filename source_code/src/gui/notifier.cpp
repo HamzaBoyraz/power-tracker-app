@@ -157,7 +157,7 @@ bool setEnabled(bool on) {
       "Comment=Starts the power monitor in the system tray\n"
       "Comment[tr]=Güç izleyicisini sistem tepsisinde başlatır\n"
       "Exec=power-tracker-gui --hidden\n"
-      "Icon=battery\n"
+      "Icon=power-tracker\n"
       "Terminal=false\n"
       "X-GNOME-Autostart-enabled=true\n"));
   return true;

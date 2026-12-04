@@ -5,8 +5,11 @@ source_code/subprojects/*
 !source_code/subprojects/*.wrap
 compile_commands.json
 
-# Teslim zip dosyası
+build-deb/
+
+# Teslim zip dosyası ve oluşturulan paketler
 *.zip
+*.deb
 
 # Yerel test veritabanları (SQLite)
 *.db

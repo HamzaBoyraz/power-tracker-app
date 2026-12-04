@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Pardus PowerTracker
+Name[tr]=Pardus PowerTracker
+GenericName=Power Monitor
+GenericName[tr]=Güç ve Pil İzleyici
+Comment=Show which applications use the most power and battery
+Comment[tr]=Hangi uygulamanın ne kadar güç ve pil tükettiğini gösterir
+Exec=power-tracker-gui
+Icon=power-tracker
+Terminal=false
+StartupNotify=true
+Categories=System;Monitor;Utility;
+Keywords=battery;power;energy;pil;güç;enerji;batarya;
