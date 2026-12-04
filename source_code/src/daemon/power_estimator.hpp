@@ -6,6 +6,7 @@
 #include <optional>
 #include <unordered_map>
 
+#include "app_resolver.hpp"
 #include "battery_monitor.hpp"
 #include "power_source.hpp"
 #include "proc_reader.hpp"
@@ -22,12 +23,15 @@ class PowerEstimator {
   const BatteryMonitor& battery_monitor() const noexcept { return battery_monitor_; }
 
   // takes a new measurement and returns the top_n highest power processes
+  // top_n = 0 keeps every process (idle ones with 0 W); the list is sorted
+  // by power, so the first entries are always the biggest consumers
   std::optional<SystemPowerSnapshot> sample(std::size_t top_n = 15);
 
  private:
   std::unique_ptr<IPowerSource> power_source_;
   BatteryMonitor battery_monitor_;
   ProcReader proc_reader_;
+  AppResolver app_resolver_;
 
   bool initialized_ = false;
   std::optional<bool> prev_on_battery_;

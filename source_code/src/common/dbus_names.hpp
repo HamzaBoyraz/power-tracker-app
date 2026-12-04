@@ -23,6 +23,24 @@
 //                        i start_percent, i end_percent)
 //       The battery session used by GetAppUsage("session").
 //
+//   GetProcesses() -> a(iissusiidddt)
+//       Every process: (pid, ppid, name, app_name, uid, state, nice, threads,
+//                       cpu_percent, watts, energy_joules, rss_kib).
+//       app_name comes from the PID tree (daemon/app_resolver.hpp).
+//
+//   GetHourlyEnergy(s app) -> a(xdd)
+//       24 entries, oldest first: (hour_start, joules_on_ac, joules_on_battery).
+//       app = "" means all applications.
+//
+//   GetPowerHistory() -> a(xdd)
+//       Last 10 minutes, one point per sample: (time, cpu_watts, battery_watts).
+//
+//   GetBatteryDetails() -> (d energy_now_wh, d energy_full_wh, d design_wh,
+//                           d avg_discharge_watts, d remaining_hours)   -1 = unknown
+//
+//   GetBatteryHistory() -> a(xd)
+//       Battery percent per minute, since unplugged (else the last 6 hours).
+//
 //   FreezeProcess(i pid)              -> (b ok, s message)   SIGSTOP
 //   ResumeProcess(i pid)              -> (b ok, s message)   SIGCONT
 //   SetProcessPriority(i pid, i nice) -> (b ok, s message)   renice

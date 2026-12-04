@@ -161,7 +161,7 @@ int main(int argc, char* argv[]) {
       break;
     }
 
-    auto snapshot = estimator.sample(15);
+    auto snapshot = estimator.sample(0);  // 0 = all processes
     if (!snapshot) {
       continue;
     }
@@ -256,13 +256,17 @@ int main(int argc, char* argv[]) {
     std::cout << " ===\n";
 
     std::cout << std::left << std::setw(8) << "PID" << std::setw(8) << "PPID"
-              << std::setw(22) << "SUREC" << std::right << std::setw(9)
+              << std::setw(22) << "SUREC" << std::setw(18) << "UYGULAMA" << std::right << std::setw(9)
               << "CPU (%)" << std::setw(11) << "GUC (W)" << std::setw(13)
               << "ENERJI (J)" << "\n";
 
-    for (const auto& proc : snapshot->processes) {
+    // print only the 15 biggest consumers (the list is sorted by power)
+    const std::size_t shown = std::min<std::size_t>(15, snapshot->processes.size());
+    for (std::size_t i = 0; i < shown; ++i) {
+      const auto& proc = snapshot->processes[i];
       std::cout << std::left << std::setw(8) << proc.pid << std::setw(8)
                 << proc.ppid << std::setw(22) << proc.name.substr(0, 20)
+                << std::setw(18) << proc.app_name.substr(0, 16)
                 << std::right << std::fixed << std::setprecision(2)
                 << std::setw(9) << proc.cpu_percent << std::setw(11)
                 << proc.power_watts << std::setw(13)

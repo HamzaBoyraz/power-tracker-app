@@ -1,5 +1,7 @@
 #include "storage.hpp"
 
+#include <map>
+
 #include <ctime>
 #include <filesystem>
 #include <iostream>
@@ -246,8 +248,16 @@ bool Storage::flush_batch(const std::vector<SystemPowerSnapshot>& batch,
       break;
     }
 
+    // one row per APPLICATION per sample (not per process): all processes of
+    // an app (found via the PID tree) are summed. Idle apps are skipped.
+    std::map<std::string, double> app_joules;
     for (const auto& proc : snap.processes) {
-      const double interval_joules = proc.power_watts * snap.interval_seconds;
+      if (proc.power_watts > 0.0) {
+        app_joules[proc.app_name.empty() ? proc.name : proc.app_name] +=
+            proc.power_watts * snap.interval_seconds;
+      }
+    }
+    for (const auto& [app_name, interval_joules] : app_joules) {
       sqlite3_reset(proc_stmt);
       sqlite3_clear_bindings(proc_stmt);
       sqlite3_bind_int64(proc_stmt, 1, ts);
@@ -258,7 +268,7 @@ bool Storage::flush_batch(const std::vector<SystemPowerSnapshot>& batch,
         sqlite3_bind_null(proc_stmt, 3);
       }
       sqlite3_bind_int(proc_stmt, 4, on_battery ? 1 : 0);
-      sqlite3_bind_text(proc_stmt, 5, proc.name.c_str(), -1, SQLITE_TRANSIENT);
+      sqlite3_bind_text(proc_stmt, 5, app_name.c_str(), -1, SQLITE_TRANSIENT);
       sqlite3_bind_double(proc_stmt, 6, interval_joules);
       sqlite3_bind_double(proc_stmt, 7, snap.interval_seconds);
 

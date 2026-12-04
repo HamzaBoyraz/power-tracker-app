@@ -153,4 +153,64 @@ std::optional<ChargeSessionInfo> UsageQueries::current_or_last_session() const {
   return result;
 }
 
+std::vector<UsageQueries::HourBucket> UsageQueries::hourly_energy(
+    int64_t now_unix, const std::string& app_name) const {
+  // buckets start at full hours; Turkey's UTC+3 offset is a whole number of
+  // hours, so Unix hour boundaries are also local clock hours
+  const int64_t current_hour = now_unix - (now_unix % 3600);
+  const int64_t first_hour = current_hour - 23 * 3600;
+
+  std::vector<HourBucket> buckets(24);
+  for (int i = 0; i < 24; ++i) {
+    buckets[i].hour_start = first_hour + i * 3600;
+  }
+
+  sqlite3* db = storage_.handle();
+  if (db == nullptr) return buckets;
+
+  // (timestamp - first_hour) / 3600 = bucket index 0..23 (integer division)
+  const char* sql = R"SQL(
+    SELECT (timestamp - ?1) / 3600 AS bucket,
+           SUM(CASE WHEN on_battery = 0 THEN energy_joules ELSE 0 END),
+           SUM(CASE WHEN on_battery = 1 THEN energy_joules ELSE 0 END)
+    FROM raw_process_samples
+    WHERE timestamp >= ?1 AND (?2 = '' OR app_name = ?2)
+    GROUP BY bucket;
+  )SQL";
+  sqlite3_stmt* stmt = nullptr;
+  if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) return buckets;
+  sqlite3_bind_int64(stmt, 1, first_hour);
+  sqlite3_bind_text(stmt, 2, app_name.c_str(), -1, SQLITE_TRANSIENT);
+  while (sqlite3_step(stmt) == SQLITE_ROW) {
+    const int64_t index = sqlite3_column_int64(stmt, 0);
+    if (index < 0 || index >= 24) continue;
+    buckets[index].ac_joules = sqlite3_column_double(stmt, 1);
+    buckets[index].battery_joules = sqlite3_column_double(stmt, 2);
+  }
+  sqlite3_finalize(stmt);
+  return buckets;
+}
+
+std::vector<UsageQueries::LevelPoint> UsageQueries::battery_levels_since(
+    int64_t since_unix) const {
+  std::vector<LevelPoint> points;
+  sqlite3* db = storage_.handle();
+  if (db == nullptr) return points;
+  const char* sql = R"SQL(
+    SELECT (timestamp / 60) * 60 AS minute, AVG(battery_percent)
+    FROM raw_system_samples
+    WHERE timestamp >= ? AND battery_percent IS NOT NULL
+    GROUP BY minute
+    ORDER BY minute;
+  )SQL";
+  sqlite3_stmt* stmt = nullptr;
+  if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) return points;
+  sqlite3_bind_int64(stmt, 1, since_unix);
+  while (sqlite3_step(stmt) == SQLITE_ROW) {
+    points.push_back({sqlite3_column_int64(stmt, 0), sqlite3_column_double(stmt, 1)});
+  }
+  sqlite3_finalize(stmt);
+  return points;
+}
+
 }  // namespace powertracker

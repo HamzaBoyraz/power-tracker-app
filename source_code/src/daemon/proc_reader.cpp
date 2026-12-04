@@ -1,5 +1,7 @@
 #include "proc_reader.hpp"
 
+#include <sys/stat.h>
+
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -118,11 +120,24 @@ std::optional<ProcessStat> ProcReader::read_process_stat(int pid) const {
   if (!(iss >> stat.utime >> stat.stime)) {
     return std::nullopt;
   }
-  for (int i = 0; i < 6; ++i) {
-    if (!(iss >> skip)) return std::nullopt;
+  // fields 16-21: cutime, cstime, priority, nice, num_threads, itrealvalue
+  int64_t cutime = 0, cstime = 0, priority = 0;
+  std::string itrealvalue;
+  if (!(iss >> cutime >> cstime >> priority >> stat.nice >> stat.num_threads >> itrealvalue)) {
+    return std::nullopt;
   }
   if (!(iss >> stat.start_time)) {
     return std::nullopt;
+  }
+  // fields 23-24: vsize (bytes), rss (pages)
+  uint64_t vsize = 0;
+  iss >> vsize >> stat.rss_pages;
+  stat.state = state;
+
+  // the owner of /proc/<pid> is the user who runs the process
+  struct stat st {};
+  if (::stat(("/proc/" + std::to_string(pid)).c_str(), &st) == 0) {
+    stat.uid = st.st_uid;
   }
 
   return stat;

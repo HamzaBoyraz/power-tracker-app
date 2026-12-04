@@ -6,6 +6,7 @@ daemon_sources = files(
   'battery_monitor.cpp',
   'storage.cpp',
   'rollup_engine.cpp',
+  'app_resolver.cpp',
   'usage_queries.cpp',
   'process_control.cpp',
   'dbus_service.cpp',

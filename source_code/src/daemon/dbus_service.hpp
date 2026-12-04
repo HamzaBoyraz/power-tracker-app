@@ -4,6 +4,7 @@
 #include <systemd/sd-bus.h>
 
 #include <atomic>
+#include <deque>
 #include <chrono>
 #include <functional>
 #include <optional>
@@ -44,8 +45,9 @@ class DbusService {
   void process_until(std::chrono::steady_clock::time_point deadline,
                      const std::atomic<bool>& running);
 
-  // stores the newest measurement for GetSnapshot
-  void update_snapshot(const SystemPowerSnapshot& snapshot) { last_snapshot_ = snapshot; }
+  // stores the newest measurement for GetSnapshot / GetProcesses and adds it
+  // to the 10-minute power history
+  void update_snapshot(const SystemPowerSnapshot& snapshot);
 
  private:
   // sd-bus calls this static function for every message sent to our object
@@ -56,6 +58,14 @@ class DbusService {
   int handle_get_session_info(sd_bus_message* m);
   int handle_control(sd_bus_message* m, const std::string& member);
   int handle_introspect(sd_bus_message* m);
+  int handle_get_processes(sd_bus_message* m);
+  int handle_get_hourly_energy(sd_bus_message* m);
+  int handle_get_power_history(sd_bus_message* m);
+  int handle_get_battery_details(sd_bus_message* m);
+  int handle_get_battery_history(sd_bus_message* m);
+
+  // average battery discharge power over the history window (-1 = unknown)
+  double average_discharge_watts() const;
 
   // uid of the user who sent the message, as reported by the bus
   std::optional<uid_t> caller_uid(sd_bus_message* m) const;
@@ -64,6 +74,15 @@ class DbusService {
   std::function<void()> flush_pending_;
   ProcessControl control_;
   std::optional<SystemPowerSnapshot> last_snapshot_;
+
+  // last 10 minutes of measurements, kept in RAM for the live power chart
+  struct HistoryPoint {
+    int64_t time = 0;
+    double cpu_watts = 0.0;
+    double battery_watts = -1.0;  // -1 = not on battery / unknown
+  };
+  std::deque<HistoryPoint> history_;
+  static constexpr std::size_t kHistorySize = 600;
 
   sd_bus* bus_ = nullptr;
   sd_bus_slot* slot_ = nullptr;

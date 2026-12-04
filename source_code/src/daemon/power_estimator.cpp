@@ -1,9 +1,22 @@
 #include "power_estimator.hpp"
 
+#include <unistd.h>  // sysconf
+
 #include <algorithm>
 #include <unordered_set>
 
 namespace powertracker {
+
+namespace {
+// memory page size in KiB (usually 4), used to convert rss pages to KiB
+long page_size_kb() {
+  static const long kb = [] {
+    const long bytes = sysconf(_SC_PAGESIZE);
+    return bytes > 0 ? bytes / 1024 : 4L;
+  }();
+  return kb;
+}
+}  // namespace
 
 // Constructor: takes ownership of the power source object
 PowerEstimator::PowerEstimator(std::unique_ptr<IPowerSource> power_source)
@@ -88,15 +101,35 @@ std::optional<SystemPowerSnapshot> PowerEstimator::sample(std::size_t top_n) {
     prev_on_battery_ = battery->is_on_battery;
   }
 
+  // pid -> application name, using the parent chain (see app_resolver.hpp)
+  const auto app_names = app_resolver_.resolve(current_procs);
+  const long page_kb = page_size_kb();
+
   for (const auto& proc : current_procs) {
     const ProcessKey key = proc.key();
     const uint64_t cur_ticks = proc.total_ticks();
     next_proc_ticks[key] = cur_ticks;
     active_keys.insert(key);
 
+    ProcessPowerInfo info;
+    info.pid = proc.pid;
+    info.ppid = proc.ppid;
+    info.name = proc.comm;
+    const auto app_it = app_names.find(proc.pid);
+    info.app_name = (app_it != app_names.end()) ? app_it->second : proc.comm;
+    info.uid = proc.uid;
+    info.state = proc.state;
+    info.nice = proc.nice;
+    info.num_threads = proc.num_threads;
+    info.rss_kb = proc.rss_pages * static_cast<uint64_t>(page_kb);
+
     // find() returns an iterator (it->first = key, it->second = value); end() means not found
+    // idle processes are listed too (0 W), so the GUI can show every process
     auto it = prev_proc_ticks_.find(key);
     if (it == prev_proc_ticks_.end() || cur_ticks <= it->second) {
+      const auto cum_it = cumulative_energy_j_.find(key);
+      info.cumulative_energy_joules = (cum_it != cumulative_energy_j_.end()) ? cum_it->second : 0.0;
+      snapshot.processes.push_back(std::move(info));
       continue;
     }
 
@@ -108,10 +141,6 @@ std::optional<SystemPowerSnapshot> PowerEstimator::sample(std::size_t top_n) {
 
     cumulative_energy_j_[key] += delta_joules;
 
-    ProcessPowerInfo info;
-    info.pid = proc.pid;
-    info.ppid = proc.ppid;
-    info.name = proc.comm;
     info.cpu_percent = share * 100.0;
     info.power_watts = proc_watts;
     info.cumulative_energy_joules = cumulative_energy_j_[key];

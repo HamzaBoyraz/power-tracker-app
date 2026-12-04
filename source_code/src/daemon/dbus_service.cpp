@@ -53,6 +53,26 @@ constexpr const char* kIntrospectXml = R"XML(<!DOCTYPE node PUBLIC "-//freedeskt
       <arg name="start_percent" type="i" direction="out"/>
       <arg name="end_percent" type="i" direction="out"/>
     </method>
+    <method name="GetProcesses">
+      <arg name="processes" type="a(iissusiidddt)" direction="out"/>
+    </method>
+    <method name="GetHourlyEnergy">
+      <arg name="app" type="s" direction="in"/>
+      <arg name="hours" type="a(xdd)" direction="out"/>
+    </method>
+    <method name="GetPowerHistory">
+      <arg name="points" type="a(xdd)" direction="out"/>
+    </method>
+    <method name="GetBatteryDetails">
+      <arg name="energy_now_wh" type="d" direction="out"/>
+      <arg name="energy_full_wh" type="d" direction="out"/>
+      <arg name="energy_design_wh" type="d" direction="out"/>
+      <arg name="avg_discharge_watts" type="d" direction="out"/>
+      <arg name="remaining_hours" type="d" direction="out"/>
+    </method>
+    <method name="GetBatteryHistory">
+      <arg name="points" type="a(xd)" direction="out"/>
+    </method>
     <method name="FreezeProcess">
       <arg name="pid" type="i" direction="in"/>
       <arg name="ok" type="b" direction="out"/>
@@ -184,6 +204,21 @@ int DbusService::on_message(sd_bus_message* m, void* userdata, sd_bus_error* /*r
   if (sd_bus_message_is_method_call(m, dbus::kInterface, "GetSessionInfo")) {
     return self->handle_get_session_info(m);
   }
+  if (sd_bus_message_is_method_call(m, dbus::kInterface, "GetProcesses")) {
+    return self->handle_get_processes(m);
+  }
+  if (sd_bus_message_is_method_call(m, dbus::kInterface, "GetHourlyEnergy")) {
+    return self->handle_get_hourly_energy(m);
+  }
+  if (sd_bus_message_is_method_call(m, dbus::kInterface, "GetPowerHistory")) {
+    return self->handle_get_power_history(m);
+  }
+  if (sd_bus_message_is_method_call(m, dbus::kInterface, "GetBatteryDetails")) {
+    return self->handle_get_battery_details(m);
+  }
+  if (sd_bus_message_is_method_call(m, dbus::kInterface, "GetBatteryHistory")) {
+    return self->handle_get_battery_history(m);
+  }
   for (const char* member : {"FreezeProcess", "ResumeProcess", "SetProcessPriority"}) {
     if (sd_bus_message_is_method_call(m, dbus::kInterface, member)) {
       return self->handle_control(m, member);
@@ -218,8 +253,11 @@ int DbusService::handle_get_snapshot(sd_bus_message* m) {
                             s.total_power_watts, s.total_cpu_percent, on_battery ? 1 : 0,
                             bat_pct, bat_status.c_str(), bat_watts, bat_health);
   if (r >= 0) r = sd_bus_message_open_container(reply, 'a', "(iisddd)");
+  // the list is sorted by power; the snapshot carries the top 15 only
+  // (GetProcesses returns every process)
+  std::size_t count = 0;
   for (const auto& p : s.processes) {
-    if (r < 0) break;
+    if (r < 0 || count++ >= 15) break;
     r = sd_bus_message_append(reply, "(iisddd)", p.pid, p.ppid, p.name.c_str(),
                               p.cpu_percent, p.power_watts, p.cumulative_energy_joules);
   }
@@ -268,6 +306,130 @@ int DbusService::handle_get_session_info(sd_bus_message* m) {
   }
   return sd_bus_reply_method_return(m, "bbxxii", 1, s->is_closed ? 0 : 1, s->start_time,
                                     s->end_time, s->start_battery_pct, s->end_battery_pct);
+}
+
+void DbusService::update_snapshot(const SystemPowerSnapshot& snapshot) {
+  last_snapshot_ = snapshot;
+  HistoryPoint point;
+  point.time = to_unix_seconds(snapshot.timestamp);
+  point.cpu_watts = snapshot.total_power_watts;
+  if (snapshot.battery && snapshot.battery->is_on_battery && snapshot.battery->discharge_watts) {
+    point.battery_watts = *snapshot.battery->discharge_watts;
+  }
+  history_.push_back(point);
+  while (history_.size() > kHistorySize) {
+    history_.pop_front();  // ring buffer: drop the oldest point
+  }
+}
+
+double DbusService::average_discharge_watts() const {
+  double sum = 0.0;
+  int n = 0;
+  for (const auto& p : history_) {
+    if (p.battery_watts >= 0.0) {
+      sum += p.battery_watts;
+      ++n;
+    }
+  }
+  return n > 0 ? sum / n : -1.0;
+}
+
+int DbusService::handle_get_processes(sd_bus_message* m) {
+  sd_bus_message* reply = nullptr;
+  int r = sd_bus_message_new_method_return(m, &reply);
+  if (r < 0) return r;
+  r = sd_bus_message_open_container(reply, 'a', "(iissusiidddt)");
+  if (last_snapshot_) {
+    for (const auto& p : last_snapshot_->processes) {
+      if (r < 0) break;
+      const char state[2] = {p.state, '\0'};
+      r = sd_bus_message_append(reply, "(iissusiidddt)", p.pid, p.ppid, p.name.c_str(),
+                                p.app_name.c_str(), p.uid, state, p.nice, p.num_threads,
+                                p.cpu_percent, p.power_watts, p.cumulative_energy_joules,
+                                static_cast<uint64_t>(p.rss_kb));
+    }
+  }
+  if (r >= 0) r = sd_bus_message_close_container(reply);
+  if (r >= 0) r = sd_bus_send(nullptr, reply, nullptr);
+  sd_bus_message_unref(reply);
+  return r < 0 ? r : 1;
+}
+
+int DbusService::handle_get_hourly_energy(sd_bus_message* m) {
+  const char* app = nullptr;
+  int r = sd_bus_message_read(m, "s", &app);
+  if (r < 0) return r;
+  if (flush_pending_) flush_pending_();
+
+  const auto buckets = queries_.hourly_energy(
+      to_unix_seconds(std::chrono::system_clock::now()), app ? app : "");
+  sd_bus_message* reply = nullptr;
+  r = sd_bus_message_new_method_return(m, &reply);
+  if (r < 0) return r;
+  r = sd_bus_message_open_container(reply, 'a', "(xdd)");
+  for (const auto& b : buckets) {
+    if (r < 0) break;
+    r = sd_bus_message_append(reply, "(xdd)", b.hour_start, b.ac_joules, b.battery_joules);
+  }
+  if (r >= 0) r = sd_bus_message_close_container(reply);
+  if (r >= 0) r = sd_bus_send(nullptr, reply, nullptr);
+  sd_bus_message_unref(reply);
+  return r < 0 ? r : 1;
+}
+
+int DbusService::handle_get_power_history(sd_bus_message* m) {
+  sd_bus_message* reply = nullptr;
+  int r = sd_bus_message_new_method_return(m, &reply);
+  if (r < 0) return r;
+  r = sd_bus_message_open_container(reply, 'a', "(xdd)");
+  for (const auto& p : history_) {
+    if (r < 0) break;
+    r = sd_bus_message_append(reply, "(xdd)", p.time, p.cpu_watts, p.battery_watts);
+  }
+  if (r >= 0) r = sd_bus_message_close_container(reply);
+  if (r >= 0) r = sd_bus_send(nullptr, reply, nullptr);
+  sd_bus_message_unref(reply);
+  return r < 0 ? r : 1;
+}
+
+int DbusService::handle_get_battery_details(sd_bus_message* m) {
+  double now_wh = -1, full_wh = -1, design_wh = -1;
+  if (last_snapshot_ && last_snapshot_->battery) {
+    const auto& b = *last_snapshot_->battery;
+    now_wh = b.energy_now_wh.value_or(-1.0);
+    full_wh = b.energy_full_wh.value_or(-1.0);
+    design_wh = b.energy_full_design_wh.value_or(-1.0);
+  }
+  // remaining time = stored energy / average drain of the last 10 minutes
+  // (an average is steadier than the instant value, which jumps a lot)
+  const double avg_w = average_discharge_watts();
+  const double remaining_h = (avg_w > 0.1 && now_wh > 0) ? now_wh / avg_w : -1.0;
+  return sd_bus_reply_method_return(m, "ddddd", now_wh, full_wh, design_wh, avg_w, remaining_h);
+}
+
+int DbusService::handle_get_battery_history(sd_bus_message* m) {
+  if (flush_pending_) flush_pending_();
+  // since the laptop was unplugged; if it is plugged in, the last 6 hours
+  const int64_t now = to_unix_seconds(std::chrono::system_clock::now());
+  int64_t since = now - 6 * 3600;
+  const auto session = queries_.current_or_last_session();
+  if (session && !session->is_closed) {
+    since = session->start_time;
+  }
+  const auto points = queries_.battery_levels_since(since);
+
+  sd_bus_message* reply = nullptr;
+  int r = sd_bus_message_new_method_return(m, &reply);
+  if (r < 0) return r;
+  r = sd_bus_message_open_container(reply, 'a', "(xd)");
+  for (const auto& p : points) {
+    if (r < 0) break;
+    r = sd_bus_message_append(reply, "(xd)", p.time, p.percent);
+  }
+  if (r >= 0) r = sd_bus_message_close_container(reply);
+  if (r >= 0) r = sd_bus_send(nullptr, reply, nullptr);
+  sd_bus_message_unref(reply);
+  return r < 0 ? r : 1;
 }
 
 std::optional<uid_t> DbusService::caller_uid(sd_bus_message* m) const {

@@ -109,6 +109,23 @@ std::optional<BatteryStatus> BatteryMonitor::read() const {
         (static_cast<double>(*full) / static_cast<double>(*design)) * 100.0;
   }
 
+  // stored energy in Wh: energy_* files are in uWh; charge_* files are in uAh
+  // and need the design voltage (uV) to become energy
+  if (auto now = read_u64_file(*battery_dir_ / "energy_now")) {
+    info.energy_now_wh = static_cast<double>(*now) / 1e6;
+    if (auto f = read_u64_file(*battery_dir_ / "energy_full")) info.energy_full_wh = *f / 1e6;
+    if (auto d = read_u64_file(*battery_dir_ / "energy_full_design")) info.energy_full_design_wh = *d / 1e6;
+  } else if (auto charge = read_u64_file(*battery_dir_ / "charge_now")) {
+    auto volt = read_u64_file(*battery_dir_ / "voltage_min_design");
+    if (!volt) volt = read_u64_file(*battery_dir_ / "voltage_now");
+    if (volt) {
+      const double v = static_cast<double>(*volt) / 1e6;
+      info.energy_now_wh = static_cast<double>(*charge) / 1e6 * v;
+      if (auto f = read_u64_file(*battery_dir_ / "charge_full")) info.energy_full_wh = *f / 1e6 * v;
+      if (auto d = read_u64_file(*battery_dir_ / "charge_full_design")) info.energy_full_design_wh = *d / 1e6 * v;
+    }
+  }
+
   return info;
 }
 
