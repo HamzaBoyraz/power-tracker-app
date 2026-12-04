@@ -16,6 +16,7 @@ class BatteryGauge;
 class BatteryTab;
 class OverviewTab;
 class ProcessActions;
+class Notifier;
 class ProcessesTab;
 class SettingsTab;
 
@@ -40,6 +41,7 @@ class MainWindow : public QMainWindow {
 
   TrackerClient client_;
   std::unique_ptr<ProcessActions> actions_;
+  std::unique_ptr<Notifier> notifier_;
   QTimer liveTimer_;
   QTimer historyTimer_;
   QList<ProcessInfo> processes_;

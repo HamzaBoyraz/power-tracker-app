@@ -117,6 +117,15 @@ class TrackerClient {
     QHash<QString, int> levels;
   };
   std::optional<Policies> appPolicies();
+
+  struct MinuteRow {
+    qint64 minute = 0;
+    double cpuWatts = 0.0;
+    double batteryWatts = -1.0;
+    double batteryPercent = -1.0;
+    int samples = 0;
+  };
+  std::optional<QList<MinuteRow>> systemMinutes();  // last 24 h, per minute
   ControlReply setAppPolicy(const QString& app, int level);
 
   ControlReply freeze(int pid);

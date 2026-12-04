@@ -65,6 +65,7 @@ class DbusService {
   int handle_get_battery_details(sd_bus_message* m);
   int handle_get_battery_history(sd_bus_message* m);
   int handle_get_app_policies(sd_bus_message* m);
+  int handle_get_system_minutes(sd_bus_message* m);
   int handle_set_app_policy(sd_bus_message* m);
 
   // average battery discharge power over the history window (-1 = unknown)

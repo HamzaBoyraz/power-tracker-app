@@ -1,6 +1,11 @@
 #include "settings_tab.hpp"
 
 #include <QButtonGroup>
+#include <QCheckBox>
+#include <QFileDialog>
+#include <QMessageBox>
+#include <QSpinBox>
+#include <QStandardPaths>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -11,7 +16,10 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include "csv_export.hpp"
+#include "notifier.hpp"
 #include "theme.hpp"
+#include "tracker_client.hpp"
 #include "widgets.hpp"
 
 namespace {
@@ -76,7 +84,7 @@ QWidget* infoRow(const QString& name, const QString& value) {
 
 }  // namespace
 
-SettingsTab::SettingsTab(QWidget* parent) : QWidget(parent) {
+SettingsTab::SettingsTab(TrackerClient& client, QWidget* parent) : QWidget(parent), client_(client) {
   auto* root = new QHBoxLayout(this);
   root->setContentsMargins(16, 16, 16, 12);
   root->setSpacing(14);
@@ -129,6 +137,52 @@ SettingsTab::SettingsTab(QWidget* parent) : QWidget(parent) {
   quickToggle_->setCursor(Qt::PointingHandCursor);
   quickRow->addWidget(quickToggle_);
   appearance->addLayout(quickRow);
+
+  // notifications
+  QVBoxLayout* notify = nullptr;
+  left->addWidget(section(QStringLiteral("Bildirimler"),
+                          QStringLiteral("Bildirimler sistem tepsisinden gösterilir; tıklayınca ilgili uygulama açılır."),
+                          notify));
+  const NotifySettings ns = NotifySettings::load();
+  auto* highRow = new QHBoxLayout;
+  auto* high = new QCheckBox(QStringLiteral("Yüksek tüketim bildirimi: bir uygulama 5 dakika boyunca ortalama"));
+  high->setChecked(ns.highUsage);
+  auto* threshold = new QSpinBox;
+  threshold->setRange(2, 100);
+  threshold->setSuffix(QStringLiteral(" W"));
+  threshold->setValue(ns.thresholdWatts);
+  highRow->addWidget(high);
+  highRow->addWidget(threshold);
+  highRow->addWidget(new QLabel(QStringLiteral("üzerinde harcarsa")));
+  highRow->addStretch();
+  notify->addLayout(highRow);
+  auto* low = new QCheckBox(QStringLiteral("Pil %20'nin altına inince uyar ve en çok tüketen 3 uygulamayı göster"));
+  low->setChecked(ns.lowBattery);
+  notify->addWidget(low);
+  auto saveNotify = [high, threshold, low] {
+    NotifySettings s;
+    s.highUsage = high->isChecked();
+    s.thresholdWatts = threshold->value();
+    s.lowBattery = low->isChecked();
+    s.save();
+  };
+  connect(high, &QCheckBox::toggled, this, saveNotify);
+  connect(low, &QCheckBox::toggled, this, saveNotify);
+  connect(threshold, &QSpinBox::valueChanged, this, saveNotify);
+
+  // start at login
+  QVBoxLayout* startup = nullptr;
+  left->addWidget(section(QStringLiteral("Başlangıç"), QString(), startup));
+  auto* autoStart = new QCheckBox(QStringLiteral("Oturum açılınca sistem tepsisinde başlat (pencere açılmadan)"));
+  autoStart->setChecked(autostart::isEnabled());
+  startup->addWidget(autoStart);
+  connect(autoStart, &QCheckBox::toggled, this, [this, autoStart](bool on) {
+    if (!autostart::setEnabled(on)) {
+      QMessageBox::warning(this, QStringLiteral("Başlangıç ayarı"),
+                           QStringLiteral("~/.config/autostart klasörüne yazılamadı."));
+      autoStart->setChecked(autostart::isEnabled());
+    }
+  });
   left->addStretch();
   root->addLayout(left, 6);
 
@@ -140,6 +194,27 @@ SettingsTab::SettingsTab(QWidget* parent) : QWidget(parent) {
   data->addWidget(infoRow(QStringLiteral("Ham veri saklama"), QStringLiteral("24 saat")));
   data->addWidget(infoRow(QStringLiteral("Günlük özetler"), QStringLiteral("süresiz")));
   data->addWidget(infoRow(QStringLiteral("Veritabanı"), QStringLiteral("/var/lib/powertracker/power.db")));
+  auto* csvRow = new QHBoxLayout;
+  auto* csvText = new QLabel(QStringLiteral("Ölçümleri CSV olarak kaydet\n(rapor ve testler için)"));
+  csvRow->addWidget(csvText);
+  csvRow->addStretch();
+  auto* csv = new QPushButton(QStringLiteral("CSV kaydet"));
+  csv->setObjectName(QStringLiteral("soft"));
+  csv->setCursor(Qt::PointingHandCursor);
+  csvRow->addWidget(csv);
+  data->addLayout(csvRow);
+  connect(csv, &QPushButton::clicked, this, [this] {
+    const QString dir = QFileDialog::getExistingDirectory(
+        this, QStringLiteral("CSV dosyalarının kaydedileceği klasör"),
+        QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
+    if (dir.isEmpty()) return;
+    QString message;
+    if (exportCsv(client_, dir, message)) {
+      QMessageBox::information(this, QStringLiteral("Dışa aktarıldı"), message);
+    } else {
+      QMessageBox::warning(this, QStringLiteral("Dışa aktarılamadı"), message);
+    }
+  });
 
   QVBoxLayout* about = nullptr;
   right->addWidget(section(QStringLiteral("Hakkında"),

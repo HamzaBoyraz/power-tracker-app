@@ -41,6 +41,10 @@
 //   GetBatteryHistory() -> a(xd)
 //       Battery percent per minute, since unplugged (else the last 6 hours).
 //
+//   GetSystemMinutes() -> a(xdddi)
+//       Last 24 hours per minute: (minute, avg cpu_watts, avg battery_watts or -1,
+//       avg battery_percent or -1, number of raw samples). Used for CSV export.
+//
 //   GetAppPolicies() -> (b cpu_limit_supported, a(si) rules)
 //       Battery rules of the CALLING user: (app_name, level)
 //       level 0 Sınırsız, 1 Optimize (nice 10), 2 Kısıtlı (nice 19 + 25% CPU)

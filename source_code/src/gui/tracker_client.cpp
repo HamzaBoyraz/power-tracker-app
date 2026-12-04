@@ -210,6 +210,23 @@ std::optional<TrackerClient::Policies> TrackerClient::appPolicies() {
   return p;
 }
 
+std::optional<QList<TrackerClient::MinuteRow>> TrackerClient::systemMinutes() {
+  const auto args = call(QStringLiteral("GetSystemMinutes"));
+  if (!args || args->isEmpty()) return std::nullopt;
+  QList<MinuteRow> result;
+  const QDBusArgument list = args->at(0).value<QDBusArgument>();
+  list.beginArray();
+  while (!list.atEnd()) {
+    MinuteRow r;
+    list.beginStructure();
+    list >> r.minute >> r.cpuWatts >> r.batteryWatts >> r.batteryPercent >> r.samples;
+    list.endStructure();
+    result.append(r);
+  }
+  list.endArray();
+  return result;
+}
+
 ControlReply TrackerClient::setAppPolicy(const QString& app, int level) {
   return control(QStringLiteral("SetAppPolicy"), {app, level});
 }

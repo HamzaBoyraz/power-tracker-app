@@ -14,6 +14,8 @@ gui_sources = files(
   'processes_tab.cpp',
   'battery_tab.cpp',
   'settings_tab.cpp',
+  'notifier.cpp',
+  'csv_export.cpp',
 )
 
 executable('power-tracker-gui',

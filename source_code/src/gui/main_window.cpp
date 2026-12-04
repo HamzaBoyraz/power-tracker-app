@@ -16,6 +16,7 @@
 #include "app_icon.hpp"
 #include "apps_tab.hpp"
 #include "battery_tab.hpp"
+#include "notifier.hpp"
 #include "overview_tab.hpp"
 #include "process_actions.hpp"
 #include "processes_tab.hpp"
@@ -50,7 +51,7 @@ MainWindow::MainWindow(bool useSessionBus, QWidget* parent)
   apps_ = new AppsTab(client_, *actions_);
   processesTab_ = new ProcessesTab(*actions_);
   battery_ = new BatteryTab(client_);
-  settings_ = new SettingsTab;
+  settings_ = new SettingsTab(client_);
   tabs_->addTab(overview_, QStringLiteral("Genel Bakış"));
   tabs_->addTab(apps_, QStringLiteral("Uygulamalar"));
   tabs_->addTab(processesTab_, QStringLiteral("Süreçler"));
@@ -84,6 +85,7 @@ MainWindow::MainWindow(bool useSessionBus, QWidget* parent)
   historyTimer_.start(kHistoryIntervalMs);
 
   setupTray();
+  notifier_ = std::make_unique<Notifier>(client_, tray_);
   refreshLive();
   refreshHistory();
 }
@@ -158,6 +160,16 @@ void MainWindow::setupTray() {
       activateWindow();
     }
   });
+  // clicking a notification opens the application it is about
+  connect(tray_, &QSystemTrayIcon::messageClicked, this, [this] {
+    showNormal();
+    raise();
+    activateWindow();
+    if (notifier_ && !notifier_->lastApp().isEmpty()) {
+      tabs_->setCurrentIndex(kApps);
+      apps_->selectApp(notifier_->lastApp());
+    }
+  });
   tray_->show();
 }
 
@@ -224,6 +236,7 @@ void MainWindow::refreshLive() {
   apps_->setProcesses(processes_);
   processesTab_->setProcesses(processes_);
   battery_->setSnapshot(*snap);
+  notifier_->update(*snap, processes_);
 
   if (tray_) {
     tray_->setToolTip(QStringLiteral("Pardus PowerTracker\nCPU gücü: %1  •  CPU: %2%3")

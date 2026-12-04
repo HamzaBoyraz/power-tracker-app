@@ -48,6 +48,16 @@ class UsageQueries {
   };
   std::vector<LevelPoint> battery_levels_since(int64_t since_unix) const;
 
+  // system measurements averaged per minute (for CSV export and tests)
+  struct MinuteSample {
+    int64_t minute = 0;
+    double cpu_watts = 0.0;
+    double battery_watts = -1.0;   // -1 = not on battery
+    double battery_percent = -1.0; // -1 = no battery
+    int samples = 0;               // raw samples in this minute
+  };
+  std::vector<MinuteSample> system_minutes_since(int64_t since_unix) const;
+
  private:
   std::vector<AppEnergySummary> run_app_query(const char* sql,
                                               const std::vector<std::string>& text_args,

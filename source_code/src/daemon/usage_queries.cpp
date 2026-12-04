@@ -213,4 +213,28 @@ std::vector<UsageQueries::LevelPoint> UsageQueries::battery_levels_since(
   return points;
 }
 
+std::vector<UsageQueries::MinuteSample> UsageQueries::system_minutes_since(int64_t since_unix) const {
+  std::vector<MinuteSample> rows;
+  sqlite3* db = storage_.handle();
+  if (db == nullptr) return rows;
+  const char* sql = R"SQL(
+    SELECT (timestamp / 60) * 60 AS minute, AVG(cpu_watts),
+           COALESCE(AVG(battery_watts), -1), COALESCE(AVG(battery_percent), -1), COUNT(*)
+    FROM raw_system_samples
+    WHERE timestamp >= ?
+    GROUP BY minute
+    ORDER BY minute;
+  )SQL";
+  sqlite3_stmt* stmt = nullptr;
+  if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) return rows;
+  sqlite3_bind_int64(stmt, 1, since_unix);
+  while (sqlite3_step(stmt) == SQLITE_ROW) {
+    rows.push_back({sqlite3_column_int64(stmt, 0), sqlite3_column_double(stmt, 1),
+                    sqlite3_column_double(stmt, 2), sqlite3_column_double(stmt, 3),
+                    sqlite3_column_int(stmt, 4)});
+  }
+  sqlite3_finalize(stmt);
+  return rows;
+}
+
 }  // namespace powertracker

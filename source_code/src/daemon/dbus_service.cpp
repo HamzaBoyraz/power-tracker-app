@@ -73,6 +73,9 @@ constexpr const char* kIntrospectXml = R"XML(<!DOCTYPE node PUBLIC "-//freedeskt
     <method name="GetBatteryHistory">
       <arg name="points" type="a(xd)" direction="out"/>
     </method>
+    <method name="GetSystemMinutes">
+      <arg name="rows" type="a(xdddi)" direction="out"/>
+    </method>
     <method name="GetAppPolicies">
       <arg name="cpu_limit_supported" type="b" direction="out"/>
       <arg name="policies" type="a(si)" direction="out"/>
@@ -229,6 +232,9 @@ int DbusService::on_message(sd_bus_message* m, void* userdata, sd_bus_error* /*r
   }
   if (sd_bus_message_is_method_call(m, dbus::kInterface, "GetBatteryHistory")) {
     return self->handle_get_battery_history(m);
+  }
+  if (sd_bus_message_is_method_call(m, dbus::kInterface, "GetSystemMinutes")) {
+    return self->handle_get_system_minutes(m);
   }
   if (sd_bus_message_is_method_call(m, dbus::kInterface, "GetAppPolicies")) {
     return self->handle_get_app_policies(m);
@@ -442,6 +448,25 @@ int DbusService::handle_get_battery_history(sd_bus_message* m) {
   for (const auto& p : points) {
     if (r < 0) break;
     r = sd_bus_message_append(reply, "(xd)", p.time, p.percent);
+  }
+  if (r >= 0) r = sd_bus_message_close_container(reply);
+  if (r >= 0) r = sd_bus_send(nullptr, reply, nullptr);
+  sd_bus_message_unref(reply);
+  return r < 0 ? r : 1;
+}
+
+int DbusService::handle_get_system_minutes(sd_bus_message* m) {
+  if (flush_pending_) flush_pending_();
+  const int64_t now = to_unix_seconds(std::chrono::system_clock::now());
+  const auto rows = queries_.system_minutes_since(now - 24 * 3600);
+  sd_bus_message* reply = nullptr;
+  int r = sd_bus_message_new_method_return(m, &reply);
+  if (r < 0) return r;
+  r = sd_bus_message_open_container(reply, 'a', "(xdddi)");
+  for (const auto& row : rows) {
+    if (r < 0) break;
+    r = sd_bus_message_append(reply, "(xdddi)", row.minute, row.cpu_watts, row.battery_watts,
+                              row.battery_percent, row.samples);
   }
   if (r >= 0) r = sd_bus_message_close_container(reply);
   if (r >= 0) r = sd_bus_send(nullptr, reply, nullptr);

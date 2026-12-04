@@ -7,14 +7,16 @@
 
 class QButtonGroup;
 class QPushButton;
+class TrackerClient;
 
 class SettingsTab : public QWidget {
  public:
-  explicit SettingsTab(QWidget* parent = nullptr);
+  explicit SettingsTab(TrackerClient& client, QWidget* parent = nullptr);
 
  private:
   void syncFromTheme();
 
   QButtonGroup* themeGroup_ = nullptr;
   QPushButton* quickToggle_ = nullptr;
+  TrackerClient& client_;
 };
