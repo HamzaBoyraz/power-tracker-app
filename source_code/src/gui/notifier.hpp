@@ -22,6 +22,7 @@
 class QSystemTrayIcon;
 
 struct NotifySettings {
+  bool enabled = true;  // master switch: false = no notifications at all
   bool highUsage = true;
   int thresholdWatts = 15;
   bool lowBattery = true;

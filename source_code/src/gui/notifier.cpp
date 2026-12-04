@@ -22,6 +22,7 @@ constexpr int kLowBatteryPercent = 20;
 NotifySettings NotifySettings::load() {
   QSettings s(QStringLiteral("Pardus"), QStringLiteral("PowerTracker"));
   NotifySettings n;
+  n.enabled = s.value(QStringLiteral("notify/enabled"), true).toBool();
   n.highUsage = s.value(QStringLiteral("notify/highUsage"), true).toBool();
   n.thresholdWatts = s.value(QStringLiteral("notify/thresholdWatts"), 15).toInt();
   n.lowBattery = s.value(QStringLiteral("notify/lowBattery"), true).toBool();
@@ -30,6 +31,7 @@ NotifySettings NotifySettings::load() {
 
 void NotifySettings::save() const {
   QSettings s(QStringLiteral("Pardus"), QStringLiteral("PowerTracker"));
+  s.setValue(QStringLiteral("notify/enabled"), enabled);
   s.setValue(QStringLiteral("notify/highUsage"), highUsage);
   s.setValue(QStringLiteral("notify/thresholdWatts"), thresholdWatts);
   s.setValue(QStringLiteral("notify/lowBattery"), lowBattery);
@@ -45,6 +47,10 @@ void Notifier::show(const QString& title, const QString& text, const QString& ap
 
 void Notifier::update(const Snapshot& snap, const QList<ProcessInfo>& processes) {
   const NotifySettings settings = NotifySettings::load();
+  if (!settings.enabled) {
+    history_.clear();  // start fresh when notifications are turned on again
+    return;
+  }
   const qint64 now = QDateTime::currentSecsSinceEpoch();
   if (settings.highUsage) {
     checkHighUsage(now, processes, snap.totalWatts);
