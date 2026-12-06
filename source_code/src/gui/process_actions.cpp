@@ -122,7 +122,7 @@ void ProcessActions::addToMenu(QMenu* menu, const QList<int>& pids, const QStrin
   menu->addSeparator();
   QMenu* nice = menu->addMenu(QStringLiteral("Önceliği düşür (renice)"));
   const struct { const char* text; int value; } levels[] = {
-      {"Biraz düşük  (nice 5)", 5}, {"Düşük  (nice 10)", 10}, {"En düşük  (nice 19)", 19}};
+      {"Normal  (nice 0)", 0}, {"Biraz düşük  (nice 5)", 5}, {"Düşük  (nice 10)", 10}, {"En düşük  (nice 19)", 19}};
   for (const auto& level : levels) {
     QAction* a = nice->addAction(QString::fromUtf8(level.text));
     const int value = level.value;

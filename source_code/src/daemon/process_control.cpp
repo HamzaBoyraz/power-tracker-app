@@ -186,7 +186,7 @@ ControlResult ProcessControl::set_priority(pid_t pid, int nice_value,
   }
   // without root, the kernel only lets a user LOWER priority (raise nice).
   // We apply the same rule, since the daemon itself runs as root.
-  if (caller_uid != 0 && nice_value < current) {
+  if (caller_uid != 0 && nice_value < 0 && nice_value < current) {
     return {false, "Önceliği artırmak (nice " + std::to_string(current) + " -> " +
                        std::to_string(nice_value) + ") yönetici yetkisi gerektirir."};
   }

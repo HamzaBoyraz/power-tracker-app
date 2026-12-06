@@ -10,6 +10,8 @@
 #include <QPixmap>
 #include <QToolTip>
 #include <QVBoxLayout>
+#include <QApplication>
+#include <QStyle>
 
 #include <algorithm>
 #include <cmath>
@@ -421,7 +423,9 @@ void ShareBarDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
   initStyleOption(&opt, index);
   const QString text = opt.text;
   opt.text.clear();
-  QStyledItemDelegate::paint(painter, opt, index);
+  const QWidget* widget = opt.widget;
+  QStyle* style = widget ? widget->style() : QApplication::style();
+  style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, widget);
 
   const auto& pal = theme::current();
   const double share = std::clamp(index.data(Qt::UserRole).toDouble(), 0.0, 1.0);
