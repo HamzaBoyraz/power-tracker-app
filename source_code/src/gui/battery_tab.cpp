@@ -204,7 +204,7 @@ void BatteryTab::refreshHistory() {
   // per-app battery usage
   const bool sinceUnplug = usageRange_->checkedId() == 0;
   const auto usage = client_.appUsage(QString::fromLatin1(
-      sinceUnplug ? powertracker::dbus::kRangeSession : powertracker::dbus::kRange24h));
+      sinceUnplug ? powertracker::dbus::kRangeSession : powertracker::dbus::kRangeBattery24h));
   if (usage) {
     double total = 0.0;
     for (const auto& u : *usage) total += u.energyJoules;

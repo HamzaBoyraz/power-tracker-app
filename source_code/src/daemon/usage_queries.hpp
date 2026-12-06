@@ -17,7 +17,8 @@ class UsageQueries {
   explicit UsageQueries(Storage& storage);
 
   // energy per app since the given Unix time (raw samples, kept for 24 hours)
-  std::vector<AppEnergySummary> app_usage_since(int64_t since_unix) const;
+  // usage_queries.hpp
+  std::vector<AppEnergySummary> app_usage_since(int64_t since_unix, bool battery_only = false) const;
 
   // energy per app for the last `days` days: daily_summary for past days
   // plus today's raw samples (today is not rolled up yet)

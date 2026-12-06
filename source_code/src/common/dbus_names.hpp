@@ -67,6 +67,7 @@ inline constexpr const char* kInterface = "org.pardus.PowerTracker1";
 
 // range names accepted by GetAppUsage
 inline constexpr const char* kRange24h = "24h";
+inline constexpr const char* kRangeBattery24h = "battery_24h";
 inline constexpr const char* kRangeSession = "session";
 inline constexpr const char* kRangeWeek = "week";
 

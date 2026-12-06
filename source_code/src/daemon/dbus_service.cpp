@@ -304,6 +304,9 @@ int DbusService::handle_get_app_usage(sd_bus_message* m) {
   if (wanted == dbus::kRange24h) {
     return reply_app_list(m, queries_.app_usage_since(to_unix_seconds(now) - 24 * 3600));
   }
+  if (wanted == dbus::kRangeBattery24h) {
+    return reply_app_list(m, queries_.app_usage_since(to_unix_seconds(now) - 24 * 3600, true));
+  }
   if (wanted == dbus::kRangeWeek) {
     return reply_app_list(m, queries_.app_usage_last_days(format_local_date(now), 7));
   }

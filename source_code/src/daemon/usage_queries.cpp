@@ -65,14 +65,24 @@ std::vector<AppEnergySummary> UsageQueries::run_app_query(
   return result;
 }
 
-std::vector<AppEnergySummary> UsageQueries::app_usage_since(int64_t since_unix) const {
-  const char* sql = R"SQL(
-    SELECT app_name, SUM(energy_joules) AS e, SUM(active_seconds)
-    FROM raw_process_samples
-    WHERE timestamp >= ?
-    GROUP BY app_name
-    ORDER BY e DESC;
-  )SQL";
+// usage_queries.cpp
+std::vector<AppEnergySummary> UsageQueries::app_usage_since(
+    int64_t since_unix, bool battery_only) const {
+  const char* sql = battery_only
+      ? R"SQL(
+          SELECT app_name, SUM(energy_joules) AS e, SUM(active_seconds)
+          FROM raw_process_samples
+          WHERE timestamp >= ? AND on_battery = 1
+          GROUP BY app_name
+          ORDER BY e DESC;
+        )SQL"
+      : R"SQL(
+          SELECT app_name, SUM(energy_joules) AS e, SUM(active_seconds)
+          FROM raw_process_samples
+          WHERE timestamp >= ?
+          GROUP BY app_name
+          ORDER BY e DESC;
+        )SQL";
   return run_app_query(sql, {}, {since_unix});
 }
 
